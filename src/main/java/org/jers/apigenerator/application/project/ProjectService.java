@@ -1,10 +1,10 @@
 package org.jers.apigenerator.application.project;
 
-import lombok.RequiredArgsConstructor;
 import org.jers.apigenerator.core.catalog.DependencyCatalogProvider;
 import org.jers.apigenerator.core.common.DomainValidationException;
 import org.jers.apigenerator.core.database.DatabaseEngine;
 import org.jers.apigenerator.core.database.DatabaseEngineRepository;
+import org.jers.apigenerator.core.project.ContainerDependencyGroups;
 import org.jers.apigenerator.core.project.ModelDependencyGroups;
 import org.jers.apigenerator.core.project.ProjectPlan;
 import org.jers.apigenerator.core.project.ProjectPlanner;
@@ -15,7 +15,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
- * Casos de uso del proyecto a generar: resolver sus motores y calcular su plan.
+ * Casos de uso del proyecto a generar: resolver sus motores, calcular su
+ * plan e informar los grupos que agregan los contenedores.
  */
 @Service
 public class ProjectService {
@@ -35,27 +36,37 @@ public class ProjectService {
     /** Grupos que el modelo agrega solo. */
     private final ModelDependencyGroups modelGroups;
 
+    /** Grupos que los contenedores agregan solos. */
+    private final ContainerDependencyGroups containerGroups;
+
     /**
      * Crea el servicio.
      *
-     * @param catalogProvider   fuente del catálogo vigente
-     * @param engines           motores de base de datos
-     * @param securityCatalog   métodos de seguridad
-     * @param identityProviders proveedores de identidad
-     * @param persistenceGroup  grupo de persistencia, de {@code app.model.persistence-group}
-     * @param validationGroup   grupo de validación, de {@code app.model.validation-group}
+     * @param catalogProvider     fuente del catálogo vigente
+     * @param engines             motores de base de datos
+     * @param securityCatalog     métodos de seguridad
+     * @param identityProviders   proveedores de identidad
+     * @param persistenceGroup    grupo de persistencia, de {@code app.model.persistence-group}
+     * @param validationGroup     grupo de validación, de {@code app.model.validation-group}
+     * @param dockerComposeGroup  grupo de Docker Compose, de {@code app.containers.docker-compose-group}
+     * @param testcontainersGroup grupo de Testcontainers, de {@code app.containers.testcontainers-group}
      */
     public ProjectService(final DependencyCatalogProvider catalogProvider,
                           final DatabaseEngineRepository engines,
                           final SecurityCatalogRepository securityCatalog,
                           final IdentityProviderRepository identityProviders,
                           @Value("${app.model.persistence-group:spring-data}") final String persistenceGroup,
-                          @Value("${app.model.validation-group:validation}") final String validationGroup) {
+                          @Value("${app.model.validation-group:validation}") final String validationGroup,
+                          @Value("${app.containers.docker-compose-group:docker-compose}")
+                          final String dockerComposeGroup,
+                          @Value("${app.containers.testcontainers-group:testcontainers}")
+                          final String testcontainersGroup) {
         this.catalogProvider = catalogProvider;
         this.engines = engines;
         this.securityCatalog = securityCatalog;
         this.identityProviders = identityProviders;
         this.modelGroups = new ModelDependencyGroups(persistenceGroup, validationGroup);
+        this.containerGroups = new ContainerDependencyGroups(dockerComposeGroup, testcontainersGroup);
     }
 
     /**
@@ -79,6 +90,15 @@ public class ProjectService {
      */
     public ProjectPlan plan(final ProjectSpec spec) {
         return new ProjectPlanner(catalogProvider.catalog(), securityCatalog.catalog(), identityProviders.catalog(),
-                modelGroups).plan(spec);
+                modelGroups, containerGroups).plan(spec);
+    }
+
+    /**
+     * Grupos del catálogo que los contenedores agregan solos al proyecto.
+     *
+     * @return ids de los grupos de Docker Compose y de Testcontainers
+     */
+    public ContainerDependencyGroups containerGroups() {
+        return containerGroups;
     }
 }

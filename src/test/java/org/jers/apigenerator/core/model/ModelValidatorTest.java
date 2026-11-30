@@ -18,8 +18,9 @@ class ModelValidatorTest {
 		return TestModels.attribute(id, name, type, false);
 	}
 
+	/** Atributo con restricciones; su nombre sale del id para no repetirse en la misma entidad. */
 	private static Attribute constrained(final String id, final ScalarType type, final AttributeConstraints c) {
-		return new Attribute(id, "campo", null, AttributeType.of(type), false, false, c);
+		return new Attribute(id, "campo" + id.replace("-", ""), null, AttributeType.of(type), false, false, c);
 	}
 
 	private static AttributeConstraints length(final Integer min, final Integer max) {
@@ -29,6 +30,10 @@ class ModelValidatorTest {
 	private static AttributeConstraints range(final String min, final String max) {
 		return new AttributeConstraints(null, null, min == null ? null : new BigDecimal(min),
 				max == null ? null : new BigDecimal(max), null, null, null, false, null);
+	}
+
+	private static AttributeConstraints temporal(final TemporalRule rule) {
+		return new AttributeConstraints(null, null, null, null, null, null, null, false, rule);
 	}
 
 	private static Entity entity(final String id, final String name, final List<Attribute> attributes,
@@ -86,6 +91,10 @@ class ModelValidatorTest {
 				});
 	}
 
+	private static void assertNoErrors(final DomainModel model) {
+		assertThat(validate(model).errors()).isEmpty();
+	}
+
 	// ── Modelo válido ────────────────────────────────────────────────
 
 	@Test
@@ -118,6 +127,11 @@ class ModelValidatorTest {
 				List.of());
 
 		assertError(model, null, "no puede ser id");
+	}
+
+	@Test
+	void aShortIdWorksWithIdentity() {
+		assertNoErrors(new DomainModel(new IdSettings(ScalarType.SHORT, IdGeneration.IDENTITY), null, List.of()));
 	}
 
 	@Test
@@ -242,8 +256,7 @@ class ModelValidatorTest {
 		assertError(model(entity("e-1", "X", List.of(constrained("a-1", ScalarType.LONG,
 				new AttributeConstraints(null, null, null, null, 5, 2, null, false, null))))), "a-1", "BigDecimal");
 		assertError(model(entity("e-1", "X", List.of(constrained("a-1", ScalarType.LOCAL_TIME,
-						new AttributeConstraints(null, null, null, null, null, null, null, false, TemporalRule.PAST))))),
-				"a-1", "fechas e instantes");
+				temporal(TemporalRule.PAST))))), "a-1", "fechas, instantes y años");
 	}
 
 	@Test
@@ -257,6 +270,44 @@ class ModelValidatorTest {
 		assertError(model(entity("e-1", "X", List.of(constrained("a-1", ScalarType.STRING,
 						new AttributeConstraints(null, null, null, null, null, null, "[a-", false, null))))),
 				"a-1", "expresión regular");
+	}
+
+	@Test
+	void binaryDataAcceptsLengthButNotPatternOrEmail() {
+		assertNoErrors(model(entity("e-1", "X", List.of(constrained("a-1", ScalarType.BYTES, length(1, 1024))))));
+		assertError(model(entity("e-1", "X", List.of(constrained("a-1", ScalarType.BYTES,
+						new AttributeConstraints(null, null, null, null, null, null, "[0-9]+", false, null))))),
+				"a-1", "solo aplican a textos");
+		assertError(model(entity("e-1", "X", List.of(constrained("a-1", ScalarType.BYTES,
+						new AttributeConstraints(null, null, null, null, null, null, null, true, null))))),
+				"a-1", "solo aplican a textos");
+	}
+
+	@Test
+	void longTextAcceptsTheSameRulesAsText() {
+		assertNoErrors(model(entity("e-1", "X", List.of(constrained("a-1", ScalarType.TEXT,
+				new AttributeConstraints(1, 5000, null, null, null, null, "[^<>]*", false, null))))));
+	}
+
+	@Test
+	void newNumericTypesFollowTheirFamily() {
+		assertNoErrors(model(entity("e-1", "X", List.of(
+				constrained("a-1", ScalarType.SHORT, range("0", "100")),
+				constrained("a-2", ScalarType.FLOAT, range("0.5", "9.5"))))));
+		assertError(model(entity("e-1", "X", List.of(constrained("a-1", ScalarType.BIG_INTEGER,
+				range("1.5", null))))), "a-1", "no llevan decimales");
+	}
+
+	@Test
+	void newTemporalTypesAcceptPastOrFutureButTimesAndDurationsDoNot() {
+		assertNoErrors(model(entity("e-1", "X", List.of(
+				constrained("a-1", ScalarType.YEAR, temporal(TemporalRule.PAST)),
+				constrained("a-2", ScalarType.OFFSET_DATE_TIME, temporal(TemporalRule.FUTURE)),
+				constrained("a-3", ScalarType.ZONED_DATE_TIME, temporal(TemporalRule.PAST_OR_PRESENT))))));
+		assertError(model(entity("e-1", "X", List.of(constrained("a-1", ScalarType.DURATION,
+				temporal(TemporalRule.PAST))))), "a-1", "fechas, instantes y años");
+		assertError(model(entity("e-1", "X", List.of(constrained("a-1", ScalarType.OFFSET_TIME,
+				temporal(TemporalRule.FUTURE))))), "a-1", "fechas, instantes y años");
 	}
 
 	// ── Relaciones ───────────────────────────────────────────────────

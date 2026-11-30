@@ -17,12 +17,12 @@ describe('App', () => {
     expect((fixture.nativeElement as HTMLElement).querySelector('mat-toolbar')?.textContent).toContain('API Generator');
   });
 
-  it('enlaza las secciones desde la barra superior', async () => {
-    const fixture = TestBed.createComponent(App);
+  it('enlaza las secciones desde la barra superior, empezando por Proyectos', async () => {
+    const fixture = await TestBed.createComponent(App);
     await fixture.whenStable();
 
     const links = [...(fixture.nativeElement as HTMLElement).querySelectorAll('nav a')]
       .map((link) => link.getAttribute('href'));
-    expect(links).toEqual(['/project', '/databases', '/groups', '/security']);
+    expect(links).toEqual(['/projects', '/projects/new', '/databases', '/groups', '/security']);
   });
 });

@@ -5,6 +5,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.jers.apigenerator.application.database.DatabaseEngineService;
+import org.jers.apigenerator.core.database.ColumnTypeTemplates;
+import org.jers.apigenerator.core.model.ScalarType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -12,11 +14,13 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Map;
 
 /**
  * API REST para administrar los motores de base de datos.
@@ -39,6 +43,17 @@ public class DatabaseEngineController {
     @Operation(summary = "Lista los motores de base de datos")
     public List<DatabaseEngineResponse> findAll() {
         return service.findAll().stream().map(DatabaseEngineResponse::from).toList();
+    }
+
+    /**
+     * Tipos SQL ANSI, uno por tipo de atributo, para llenar rápido la tabla de un motor.
+     *
+     * @return plantilla de cada tipo de atributo
+     */
+    @GetMapping("/default-column-types")
+    @Operation(summary = "Tipos SQL ANSI, uno por tipo de atributo")
+    public Map<ScalarType, String> defaultColumnTypes() {
+        return ColumnTypeTemplates.ansi();
     }
 
     /**
@@ -71,7 +86,8 @@ public class DatabaseEngineController {
     }
 
     /**
-     * Reemplaza los datos de un motor existente.
+     * Reemplaza los datos de un motor existente. Lo que la petición no trae
+     * (tipos SQL, módulo de Testcontainers) se conserva.
      *
      * @param id      identificador del motor, que no puede cambiar
      * @param request nuevos datos
@@ -82,6 +98,6 @@ public class DatabaseEngineController {
     public DatabaseEngineResponse update(
             @PathVariable final String id,
             @Valid @RequestBody final DatabaseEngineRequest request) {
-        return DatabaseEngineResponse.from(service.update(id, request.toDomain()));
+        return DatabaseEngineResponse.from(service.update(id, request.toDomain(service.findById(id))));
     }
 }

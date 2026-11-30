@@ -5,6 +5,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.jers.apigenerator.application.project.ProjectService;
+import org.jers.apigenerator.core.project.ContainerDependencyGroups;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -32,5 +34,17 @@ public class ProjectController {
     @Operation(summary = "Calcula el plan del proyecto sin generarlo")
     public ProjectPlanResponse plan(@Valid @RequestBody final ProjectRequest request) {
         return ProjectPlanResponse.from(service.plan(request.toDomain(service::engine)));
+    }
+
+    /**
+     * Grupos del catálogo que Docker o Podman agregan solos, para que la
+     * pantalla de dependencias los muestre incluidos y bloqueados.
+     *
+     * @return ids de los grupos de Docker Compose y de Testcontainers
+     */
+    @GetMapping("/container-groups")
+    @Operation(summary = "Grupos del catálogo que Docker o Podman agregan solos al proyecto")
+    public ContainerDependencyGroups containerGroups() {
+        return service.containerGroups();
     }
 }

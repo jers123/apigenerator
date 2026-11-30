@@ -85,4 +85,43 @@ class JsonFileStoreTest {
                 .isThrownBy(() -> store().loadOrInitialize(defaults("{}")))
                 .withMessageContaining("sample.json");
     }
+
+    @Test
+    void readLoadsAnExistingFileWithoutDefaults() throws IOException {
+        Files.writeString(dataDir.resolve("sample.json"), "{\"name\": \"existente\", \"active\": true}");
+
+        assertThat(store().read()).isEqualTo(new Sample("existente", true));
+    }
+
+    @Test
+    void readingAMissingFileFailsNamingTheFile() {
+        assertThatIllegalStateException()
+                .isThrownBy(() -> store().read())
+                .withMessageContaining("sample.json");
+    }
+
+    @Test
+    void deleteRemovesTheFileAndToleratesItMissing() {
+        JsonFileStore<Sample> store = store();
+        store.write(new Sample("borrable", false));
+
+        store.delete();
+        store.delete();
+
+        assertThat(dataDir.resolve("sample.json")).doesNotExist();
+    }
+
+    @Test
+    void readResourceReadsTheDefaultsWithoutCreatingTheFile() {
+        assertThat(store().readResource(defaults("{\"name\": \"fabrica\", \"active\": true}")))
+                .isEqualTo(new Sample("fabrica", true));
+        assertThat(dataDir.resolve("sample.json")).doesNotExist();
+    }
+
+    @Test
+    void readingAMissingResourceFailsNamingIt() {
+        assertThatIllegalStateException()
+                .isThrownBy(() -> store().readResource(new ClassPathResource("no-existe.json")))
+                .withMessageContaining("no-existe.json");
+    }
 }

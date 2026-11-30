@@ -1,0 +1,20 @@
+/* Solo el marco; el formato del Markdown está en styles.css (.doc-page) */
+:host {
+  display: block;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 16px 24px;
+}
+
+.loading {
+  height: 4px;
+  margin-bottom: 8px;
+}
+
+.error {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--mat-sys-error-container);
+  color: var(--mat-sys-on-error-container);
+}

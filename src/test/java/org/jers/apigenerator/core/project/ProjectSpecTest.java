@@ -1,5 +1,7 @@
 package org.jers.apigenerator.core.project;
 
+import org.jers.apigenerator.core.database.DatabaseEngine;
+import org.jers.apigenerator.core.database.DatabaseKind;
 import org.jers.apigenerator.core.model.DomainModel;
 import org.jers.apigenerator.core.security.SecuritySelection;
 import org.jers.apigenerator.core.selection.BuildTool;
@@ -17,6 +19,11 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 
 class ProjectSpecTest {
 
+    /** PostgreSQL con módulo de Testcontainers, como el de fábrica. */
+    private static final DatabaseEngine POSTGRESQL_WITH_MODULE = new DatabaseEngine("postgresql", "PostgreSQL",
+            "postgresql-driver", false, 5432, "postgres", "jdbc:postgresql://{host}:{port}/{database}",
+            DatabaseKind.RELATIONAL, true, null, "org.testcontainers:testcontainers-postgresql");
+
     private static ProjectSpec withVersions(final Map<String, String> versions) {
         return new ProjectSpec(ProjectFixtures.metadata(), ProjectFixtures.build(false), Set.of(), null, null,
                 versions, ProjectFixtures.architecture(), ProjectFixtures.options());
@@ -27,6 +34,31 @@ class ProjectSpecTest {
         return new ProjectSpec(ProjectFixtures.metadata(), ProjectFixtures.build(false), Set.of(), database,
                 testDatabase, Map.of(), ProjectFixtures.architecture(),
                 new GenerationOptions(true, tests, ConfigFormat.PROPERTIES));
+    }
+
+    private static ProjectSpec withOptions(final GenerationOptions options, final DatabaseConnection database,
+                                           final DomainModel model) {
+        return new ProjectSpec(ProjectFixtures.metadata(), ProjectFixtures.build(false), Set.of(), database, null,
+                Map.of(), ProjectFixtures.architecture(), options, SecuritySelection.none(), model);
+    }
+
+    private static ProjectSpec containerized(final ContainerRuntime container, final DatabaseConnection database,
+                                             final DatabaseConnection testDatabase) {
+        return new ProjectSpec(ProjectFixtures.metadata(),
+                new BuildSettings(BuildTool.MAVEN, 25, Packaging.JAR, false, 8080, container), Set.of(), database,
+                testDatabase, Map.of(), ProjectFixtures.architecture(), ProjectFixtures.options());
+    }
+
+    private static DatabaseConnection postgresWithModule() {
+        return new DatabaseConnection(POSTGRESQL_WITH_MODULE, "localhost", 5432, "clientes", "postgres", "secreto");
+    }
+
+    private static GenerationOptions diagrams(final DiagramKind... kinds) {
+        return new GenerationOptions(true, true, ConfigFormat.YAML, Set.of(kinds), null);
+    }
+
+    private static GenerationOptions postman() {
+        return new GenerationOptions(true, true, ConfigFormat.YAML, null, new PostmanOptions(true, true, true));
     }
 
     @Test
@@ -156,5 +188,60 @@ class ProjectSpecTest {
                 model);
 
         assertThat(spec.model()).isSameAs(model);
+    }
+
+    // ── Diagramas y Postman ──────────────────────────────────────────
+
+    @Test
+    void theEntityRelationshipDiagramNeedsADevelopmentDatabase() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> withOptions(diagrams(DiagramKind.ENTITY_RELATIONSHIP), null, null))
+                .withMessageContaining("Entidad‑relación")
+                .withMessageContaining("base de datos");
+
+        assertThat(withOptions(diagrams(DiagramKind.ENTITY_RELATIONSHIP), ProjectFixtures.postgres(), null)
+                .options().diagrams()).containsExactly(DiagramKind.ENTITY_RELATIONSHIP);
+    }
+
+    @Test
+    void theOtherDiagramsDoNotNeedADatabase() {
+        assertThat(withOptions(diagrams(DiagramKind.CLASS, DiagramKind.SEQUENCE, DiagramKind.PACKAGE), null, null)
+                .options().diagrams()).hasSize(3);
+    }
+
+    @Test
+    void thePostmanCollectionNeedsEntities() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> withOptions(postman(), null, null))
+                .withMessageContaining("Postman")
+                .withMessageContaining("entidad");
+
+        assertThat(withOptions(postman(), null, TestModels.clientsAndOrders()).options().postman().enabled())
+                .isTrue();
+    }
+
+    // ── Contenedores ─────────────────────────────────────────────────
+
+    @Test
+    void dockerComposeNeedsAContainerAndADevelopmentDatabaseWithAServer() {
+        assertThat(containerized(ContainerRuntime.DOCKER, ProjectFixtures.postgres(), null).usesDockerCompose())
+                .isTrue();
+        assertThat(containerized(ContainerRuntime.NONE, ProjectFixtures.postgres(), null).usesDockerCompose())
+                .isFalse();
+        assertThat(containerized(ContainerRuntime.PODMAN, ProjectFixtures.h2(), null).usesDockerCompose())
+                .isFalse();
+        assertThat(containerized(ContainerRuntime.PODMAN, null, null).usesDockerCompose()).isFalse();
+    }
+
+    @Test
+    void testcontainersNeedsAContainerAndATestDatabaseWithAServerAndAModule() {
+        assertThat(containerized(ContainerRuntime.DOCKER, postgresWithModule(), postgresWithModule())
+                .usesTestcontainers()).isTrue();
+        assertThat(containerized(ContainerRuntime.NONE, postgresWithModule(), postgresWithModule())
+                .usesTestcontainers()).isFalse();
+        assertThat(containerized(ContainerRuntime.DOCKER, postgresWithModule(), ProjectFixtures.h2())
+                .usesTestcontainers()).isFalse();
+        assertThat(containerized(ContainerRuntime.DOCKER, postgresWithModule(), ProjectFixtures.postgres())
+                .usesTestcontainers()).as("motor de pruebas sin módulo").isFalse();
     }
 }

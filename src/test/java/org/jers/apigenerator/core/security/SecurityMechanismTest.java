@@ -34,11 +34,20 @@ class SecurityMechanismTest {
     }
 
     @Test
-    void aMechanismNeedsAtLeastOneDependency() {
-        assertThatIllegalArgumentException()
-                .isThrownBy(() -> new SecurityMechanism("cors", "CORS", "", SecurityRole.ADD_ON, List.of(),
-                        true, false, false, Set.of()))
-                .withMessageContaining("dependencias");
+    void aMechanismMayHaveNoDependenciesOfItsOwn() {
+        assertThat(new SecurityMechanism("cors", "CORS", "", SecurityRole.ADD_ON, List.of(),
+                true, false, false, Set.of()).dependencies()).isEmpty();
+        assertThat(new SecurityMechanism("cors", "CORS", "", SecurityRole.ADD_ON, null,
+                true, false, false, Set.of()).dependencies()).isEmpty();
+    }
+
+    @Test
+    void withDependenciesOnlyChangesTheDependencies() {
+        SecurityMechanism withoutExtras = BASIC.withDependencies(List.of());
+
+        assertThat(withoutExtras.dependencies()).isEmpty();
+        assertThat(withoutExtras.id()).isEqualTo(BASIC.id());
+        assertThat(withoutExtras.role()).isEqualTo(BASIC.role());
     }
 
     @Test

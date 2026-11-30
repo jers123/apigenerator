@@ -2,8 +2,10 @@ import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
 import { DependencyStep } from './dependency-step';
-import { projectForm } from "../project-form";
+import { DependenciesForm, projectForm } from "../project-form";
+import { ContainerDependencyGroups } from "../project.models";
 import { Catalog, Dependency, DependencyCategory, DependencyDefinition, DependencyGroup } from "../../catalog/catalog.models";
+import { ChosenSecurityMechanism } from "../../security/security.models";
 
 describe('DependencyStep', () => {
   let http: HttpTestingController;
@@ -30,7 +32,11 @@ describe('DependencyStep', () => {
       group('maven', 'Maven', 'MAVEN', [dep('Plugin')], { selectedByDefault: true }),
       group('spring-web', 'Spring Web', 'SPRING', [webmvc], { selectedByDefault: true, reactiveDependencies: [webflux] }),
       group('spring-data', 'Spring Data', 'SPRING', [dep('JPA', { followsSpringBoot: true })], { requiresDatabase: true }),
+      group('docker-compose', 'Docker Compose Support', 'SPRING',
+        [dep('Docker Compose', { followsSpringBoot: true })], { requiresDatabase: true }),
       group('lombok', 'Lombok', 'OTHER', [lombok]),
+      group('testcontainers', 'Testcontainers', 'OTHER',
+        [dep('Testcontainers JUnit', { artifactId: 'testcontainers-junit-jupiter' })], { requiresDatabase: true }),
       group('postgresql-driver', 'PostgreSQL Driver', 'DATABASE', [dep('PostgreSQL')]),
       group('old-security', 'Seguridad vieja', 'OTHER', [
         dep('Security', { groupId: 'org.springframework.boot', artifactId: 'spring-boot-starter-security' }),
@@ -38,11 +44,20 @@ describe('DependencyStep', () => {
     ],
   };
 
+  const CONTAINER_GROUPS: ContainerDependencyGroups = {
+    dockerComposeGroupId: 'docker-compose', testcontainersGroupId: 'testcontainers',
+  };
+
   /** Librería de seguridad tal como llega del paso "Seguridad". */
   const securityLibrary = (name: string, artifactId: string): DependencyDefinition => ({
     name, groupId: 'org.springframework.boot', artifactId, version: null, kind: 'LIBRARY',
     mavenScope: 'COMPILE', gradleScope: 'IMPLEMENTATION', includedByDefault: true, reactive: false,
   });
+
+  const SECURITY_BASE = [
+    securityLibrary('Spring Security', 'spring-boot-starter-security'),
+    securityLibrary('Spring Security Test', 'spring-boot-starter-security-test'),
+  ];
 
   const SECURITY_ARTIFACTS = [
     'org.springframework.boot:spring-boot-starter-security',
@@ -67,22 +82,37 @@ describe('DependencyStep', () => {
     driver?: string | null;
     reactive?: boolean;
     securityArtifacts?: string[];
-    securityDependencies?: DependencyDefinition[];
+    securityBase?: DependencyDefinition[];
+    securityMechanisms?: ChosenSecurityMechanism[];
     modelGroupIds?: string[];
+    containerGroupIds?: string[];
+    testcontainersModule?: string | null;
+    form?: DependenciesForm;
   } = {}) {
-    const form = projectForm().controls.dependencies;
+    const form = options.form ?? projectForm().controls.dependencies;
     const fixture = TestBed.createComponent(DependencyStep);
     fixture.componentRef.setInput('form', form);
     fixture.componentRef.setInput('buildTool', 'MAVEN');
     fixture.componentRef.setInput('reactive', options.reactive ?? false);
     fixture.componentRef.setInput('databaseDriver', options.driver ?? null);
     fixture.componentRef.setInput('securityArtifacts', options.securityArtifacts ?? []);
-    fixture.componentRef.setInput('securityDependencies', options.securityDependencies ?? []);
+    fixture.componentRef.setInput('securityBase', options.securityBase ?? []);
+    fixture.componentRef.setInput('securityMechanisms', options.securityMechanisms ?? []);
     fixture.componentRef.setInput('modelGroupIds', options.modelGroupIds ?? []);
+    fixture.componentRef.setInput('containerGroups', CONTAINER_GROUPS);
+    fixture.componentRef.setInput('containerGroupIds', options.containerGroupIds ?? []);
+    fixture.componentRef.setInput('testcontainersModule', options.testcontainersModule ?? null);
     TestBed.tick();
     http.expectOne('/api/v1/catalog').flush(catalog);
     await settle();
     return { fixture, form };
+  }
+
+  /** Formulario de dependencias tal como lo arma un borrador. */
+  function draftForm(groupIds: string[], versions: Record<string, string>): DependenciesForm {
+    const form = projectForm().controls.dependencies;
+    form.setValue({ groupIds, versions, fromDraft: true });
+    return form;
   }
 
   const resolveCall = () => http.expectOne('/api/v1/catalog/resolve');
@@ -234,23 +264,27 @@ describe('DependencyStep', () => {
     expect(text(fixture, 'group-old-security')).toContain('se eligen en «Seguridad»');
   });
 
-  it('sin métodos de seguridad muestra el grupo Spring Security desmarcado y bloqueado', async () => {
-    const { fixture } = await render({ securityArtifacts: SECURITY_ARTIFACTS });
+  it('sin métodos de seguridad muestra Spring Security con su base, desmarcado y bloqueado', async () => {
+    const { fixture } = await render({ securityArtifacts: SECURITY_ARTIFACTS, securityBase: SECURITY_BASE });
     resolveCall().flush({ groupIds: ['spring-web'], dependencies: [webmvc] });
     await settle();
 
     expect(checkbox(fixture, 'security').checked).toBe(false);
     expect(checkbox(fixture, 'security').disabled).toBe(true);
     expect(text(fixture, 'group-security')).toContain('Se agrega al elegir un método en «Seguridad»');
+    expect(text(fixture, 'group-security')).toContain('Spring Security Test');
     expect(page(fixture).querySelector('[data-testid="security-dependencies"]')).toBeNull();
   });
 
-  it('con métodos de seguridad marca y bloquea el grupo una sola vez, con sus artefactos', async () => {
+  it('con métodos marca Spring Security y muestra una tarjeta por método con sus extras', async () => {
     const { fixture } = await render({
       securityArtifacts: SECURITY_ARTIFACTS,
-      securityDependencies: [
-        securityLibrary('Spring Security', 'spring-boot-starter-security'),
-        securityLibrary('Spring Security Test', 'spring-boot-starter-security-test'),
+      securityBase: SECURITY_BASE,
+      securityMechanisms: [
+        { id: 'http-basic', name: 'HTTP Basic', dependencies: [] },
+        { id: 'jwt', name: 'JWT propio', dependencies: [
+          securityLibrary('Resource Server', 'spring-boot-starter-security-oauth2-resource-server'),
+        ] },
       ],
     });
     resolveCall().flush({ groupIds: ['spring-web'], dependencies: [webmvc] });
@@ -260,8 +294,13 @@ describe('DependencyStep', () => {
     expect(checkbox(fixture, 'security').checked).toBe(true);
     expect(checkbox(fixture, 'security').disabled).toBe(true);
     expect(text(fixture, 'group-security')).toContain('Incluido por la seguridad elegida');
-    expect(text(fixture, 'group-security')).toContain('Spring Security Test');
-    expect(text(fixture, 'security-dependencies')).toContain('Spring Security');
+    expect(text(fixture, 'group-security-http-basic')).toContain('Sin librerías adicionales');
+    expect(text(fixture, 'group-security-jwt')).toContain('Resource Server');
+
+    const summary = text(fixture, 'security-dependencies');
+    expect(summary).toContain('Spring Security Test');
+    expect(summary).toContain('Resource Server');
+    expect(page(fixture).querySelectorAll('[data-testid="security-dependencies"] li').length).toBe(3);
   });
 
   it('marca y bloquea los grupos del modelo, los resuelve y no los guarda en el formulario', async () => {
@@ -276,5 +315,78 @@ describe('DependencyStep', () => {
     expect(checkbox(fixture, 'spring-data').disabled).toBe(true);
     expect(text(fixture, 'group-spring-data')).toContain('Incluido por el modelo');
     expect(form.controls.groupIds.value).toEqual(['spring-web']);
+  });
+
+  it('sin contenedor muestra Docker Compose y Testcontainers bloqueados y desmarcados, aunque haya base', async () => {
+    const { fixture } = await render({ driver: 'postgresql-driver' });
+    resolveCall().flush({ groupIds: ['postgresql-driver', 'spring-web'], dependencies: [webmvc] });
+    await settle();
+
+    for (const id of ['docker-compose', 'testcontainers']) {
+      expect(checkbox(fixture, id).checked).toBe(false);
+      expect(checkbox(fixture, id).disabled).toBe(true);
+      expect(text(fixture, `group-${id}`)).toContain('Se agrega al elegir Docker o Podman');
+    }
+  });
+
+  it('con contenedor marca sus grupos, los resuelve, nombra el módulo y no los guarda en el formulario', async () => {
+    const { fixture, form } = await render({
+      driver: 'postgresql-driver',
+      containerGroupIds: ['docker-compose', 'testcontainers'],
+      testcontainersModule: 'org.testcontainers:testcontainers-postgresql',
+    });
+
+    const call = resolveCall();
+    expect(call.request.body).toMatchObject({
+      groupIds: ['docker-compose', 'postgresql-driver', 'spring-web', 'testcontainers'],
+    });
+    call.flush({ groupIds: [], dependencies: [webmvc] });
+    await settle();
+
+    expect(checkbox(fixture, 'docker-compose').checked).toBe(true);
+    expect(checkbox(fixture, 'docker-compose').disabled).toBe(true);
+    expect(text(fixture, 'group-docker-compose')).toContain('levanta la base de desarrollo');
+    expect(checkbox(fixture, 'testcontainers').checked).toBe(true);
+    expect(text(fixture, 'group-testcontainers')).toContain('org.testcontainers:testcontainers-postgresql');
+    expect(form.controls.groupIds.value).toEqual(['spring-web']);
+  });
+
+  it('un borrador restaura sus grupos y versiones en lugar de los de por defecto', async () => {
+    const { fixture, form } = await render({ form: draftForm(['lombok'], { 'g:lombok': '1.18.40' }) });
+
+    const call = resolveCall();
+    expect(call.request.body).toMatchObject({ groupIds: ['lombok'] });
+    call.flush({ groupIds: ['lombok'], dependencies: [lombok] });
+    await settle();
+    http.expectOne('/api/v1/versions').flush({
+      artifacts: [{ groupId: 'g', artifactId: 'lombok', latest: '1.18.42', versions: ['1.18.42', '1.18.40'], available: true }],
+    });
+    await fixture.whenStable();
+
+    expect(checkbox(fixture, 'spring-web').checked).toBe(false);
+    expect(checkbox(fixture, 'lombok').checked).toBe(true);
+    expect(text(fixture, 'version-lombok')).toContain('1.18.40');
+    expect(form.controls.groupIds.value).toEqual(['lombok']);
+    expect(form.controls.versions.value).toEqual({ 'g:lombok': '1.18.40' });
+  });
+
+  it('mientras carga el catálogo no borra lo que trae el borrador', async () => {
+    const form = draftForm(['lombok'], { 'g:lombok': '1.18.40' });
+    const fixture = TestBed.createComponent(DependencyStep);
+    fixture.componentRef.setInput('form', form);
+    fixture.componentRef.setInput('buildTool', 'MAVEN');
+    fixture.componentRef.setInput('reactive', false);
+    TestBed.tick();
+    await settle();
+
+    expect(form.controls.groupIds.value).toEqual(['lombok']);
+    expect(form.controls.versions.value).toEqual({ 'g:lombok': '1.18.40' });
+
+    http.expectOne('/api/v1/catalog').flush(catalog);
+    await settle();
+    resolveCall().flush({ groupIds: ['lombok'], dependencies: [lombok] });
+    await settle();
+    http.expectOne('/api/v1/versions').flush({ artifacts: [] });
+    await settle();
   });
 });

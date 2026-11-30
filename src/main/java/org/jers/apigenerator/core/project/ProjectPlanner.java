@@ -6,10 +6,13 @@ import org.jers.apigenerator.core.catalog.DependencyCategory;
 import org.jers.apigenerator.core.catalog.DependencyGroup;
 import org.jers.apigenerator.core.catalog.DependencyKind;
 import org.jers.apigenerator.core.common.DomainValidationException;
+import org.jers.apigenerator.core.database.DatabaseEngine;
+import org.jers.apigenerator.core.database.DatabaseTypesCheck;
+import org.jers.apigenerator.core.database.DriverSupport;
+import org.jers.apigenerator.core.database.ModelSqlTypes;
 import org.jers.apigenerator.core.model.Attribute;
 import org.jers.apigenerator.core.model.DomainModel;
 import org.jers.apigenerator.core.model.ModelIssue;
-import org.jers.apigenerator.core.model.ModelValidation;
 import org.jers.apigenerator.core.model.ModelValidator;
 import org.jers.apigenerator.core.security.IdentityProviderCatalog;
 import org.jers.apigenerator.core.security.ResolvedSecurity;
@@ -26,13 +29,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
  * Convierte lo que pidió el usuario en el plan del proyecto: aplica las
- * reglas de selección, de seguridad y del modelo, y decide la versión final
- * de cada dependencia.
+ * reglas de selección, de seguridad, del modelo y de los contenedores, y
+ * decide la versión final de cada dependencia.
  *
  * <ul>
  *   <li>La versión de Spring Boot es la del parent: la elegida o la del catálogo.</li>
@@ -43,12 +47,21 @@ import java.util.stream.Stream;
  *   <li>No se aceptan versiones para artefactos que no están en el proyecto.</li>
  *   <li>Los grupos de base de datos no se eligen directamente: entran con
  *       la base de datos elegida.</li>
+ *   <li>El driver de cada base elegida debe tener JDBC y, en un proyecto
+ *       reactivo, también R2DBC.</li>
  *   <li>Sin base de desarrollo no se pueden elegir grupos que la necesiten.</li>
- *   <li>Los grupos del catálogo no pueden traer librerías de seguridad: esas
- *       entran con los métodos elegidos en el paso Seguridad.</li>
+ *   <li>Los grupos del catálogo no pueden traer librerías de seguridad, ni
+ *       las de la base ni las de los métodos: esas entran con los métodos
+ *       elegidos en el paso Seguridad.</li>
  *   <li>Un modelo con errores impide generar el proyecto.</li>
+ *   <li>Los tipos SQL del modelo deben existir en el motor de desarrollo y,
+ *       ajustados a su motor, en el de pruebas; los ajustes de la base de
+ *       pruebas quedan en el plan.</li>
  *   <li>La estrategia de id SEQUENCE necesita motores con secuencias.</li>
  *   <li>El modelo agrega solo los grupos de persistencia y de validación que necesita.</li>
+ *   <li>Con Docker o Podman entran solos Docker Compose Support, si la base de
+ *       desarrollo tiene servidor, y Testcontainers con el módulo del motor,
+ *       si la base de pruebas tiene servidor y módulo.</li>
  * </ul>
  *
  * <p>No tiene estado mutable: una misma instancia puede atender peticiones
@@ -62,10 +75,13 @@ public final class ProjectPlanner {
     /** Validador del modelo; no tiene estado y se reutiliza. */
     private static final ModelValidator MODEL_VALIDATOR = new ModelValidator();
 
+    /** Tipos SQL del modelo en los motores; no tiene estado. */
+    private static final ModelSqlTypes SQL_TYPES = new ModelSqlTypes();
+
     /** Catálogo con el que se resuelven los proyectos. */
     private final DependencyCatalog catalog;
 
-    /** Catálogo de métodos de seguridad; aporta las librerías de seguridad. */
+    /** Catálogo de seguridad; aporta las librerías de seguridad. */
     private final SecurityCatalog securityCatalog;
 
     /** Valida la seguridad elegida contra los catálogos. */
@@ -74,63 +90,96 @@ public final class ProjectPlanner {
     /** Grupos que el modelo agrega solo. */
     private final ModelDependencyGroups modelGroups;
 
+    /** Grupos que los contenedores agregan solos. */
+    private final ContainerDependencyGroups containerGroups;
+
     /**
      * Crea un planificador para unos catálogos.
      *
      * @param catalog         catálogo de dependencias vigente
-     * @param securityCatalog catálogo de métodos de seguridad vigente
+     * @param securityCatalog catálogo de seguridad vigente
+     * @param providers       catálogo de proveedores de identidad vigente
+     * @param modelGroups     grupos que el modelo agrega solo
+     * @param containerGroups grupos que los contenedores agregan solos
+     * @throws NullPointerException si algún argumento es {@code null}
+     */
+    public ProjectPlanner(final DependencyCatalog catalog, final SecurityCatalog securityCatalog,
+                          final IdentityProviderCatalog providers, final ModelDependencyGroups modelGroups,
+                          final ContainerDependencyGroups containerGroups) {
+        this.catalog = Objects.requireNonNull(catalog, "catalog es obligatorio");
+        this.securityCatalog = Objects.requireNonNull(securityCatalog, "securityCatalog es obligatorio");
+        this.securityResolver = new SecurityResolver(securityCatalog, providers);
+        this.modelGroups = Objects.requireNonNull(modelGroups, "modelGroups es obligatorio");
+        this.containerGroups = Objects.requireNonNull(containerGroups, "containerGroups es obligatorio");
+    }
+
+    /**
+     * Crea un planificador con los grupos de contenedores de fábrica.
+     *
+     * @param catalog         catálogo de dependencias vigente
+     * @param securityCatalog catálogo de seguridad vigente
      * @param providers       catálogo de proveedores de identidad vigente
      * @param modelGroups     grupos que el modelo agrega solo
      * @throws NullPointerException si algún argumento es {@code null}
      */
     public ProjectPlanner(final DependencyCatalog catalog, final SecurityCatalog securityCatalog,
                           final IdentityProviderCatalog providers, final ModelDependencyGroups modelGroups) {
-        this.catalog = Objects.requireNonNull(catalog, "catalog es obligatorio");
-        this.securityCatalog = Objects.requireNonNull(securityCatalog, "securityCatalog es obligatorio");
-        this.securityResolver = new SecurityResolver(securityCatalog, providers);
-        this.modelGroups = Objects.requireNonNull(modelGroups, "modelGroups es obligatorio");
+        this(catalog, securityCatalog, providers, modelGroups, ContainerDependencyGroups.defaults());
     }
 
     /**
-     * Crea un planificador con los grupos del modelo de fábrica.
+     * Crea un planificador con los grupos del modelo y de contenedores de fábrica.
      *
      * @param catalog         catálogo de dependencias vigente
-     * @param securityCatalog catálogo de métodos de seguridad vigente
+     * @param securityCatalog catálogo de seguridad vigente
      * @param providers       catálogo de proveedores de identidad vigente
      * @throws NullPointerException si algún catálogo es {@code null}
      */
     public ProjectPlanner(final DependencyCatalog catalog, final SecurityCatalog securityCatalog,
                           final IdentityProviderCatalog providers) {
-        this(catalog, securityCatalog, providers, ModelDependencyGroups.defaults());
+        this(catalog, securityCatalog, providers, ModelDependencyGroups.defaults(),
+                ContainerDependencyGroups.defaults());
     }
 
     /**
      * Calcula el plan de un proyecto.
      *
      * @param spec proyecto pedido por el usuario
-     * @return plan con las dependencias finales, sus versiones y la seguridad
+     * @return plan con las dependencias finales, sus versiones, la seguridad
+     *         y los ajustes de tipos de la base de pruebas
      * @throws org.jers.apigenerator.core.selection.UnknownDependencyGroupException
      *                                   si se pide un grupo inexistente
      * @throws DomainValidationException si una versión no se puede aplicar, el
      *                                   proyecto no tiene parent con versión,
-     *                                   se eligió un grupo no permitido, la
-     *                                   seguridad no cumple sus reglas o el
-     *                                   modelo tiene errores
+     *                                   se eligió un grupo no permitido, un
+     *                                   driver no sirve para el proyecto, la
+     *                                   seguridad no cumple sus reglas, el
+     *                                   modelo o sus tipos SQL tienen errores
+     *                                   o falta un grupo automático en el catálogo
      */
     public ProjectPlan plan(final ProjectSpec spec) {
-        rejectInvalidModel(spec.model());
+        rejectModelErrors(MODEL_VALIDATOR.validate(spec.model()).errors(), "El modelo tiene ");
+        DatabaseTypesCheck sqlTypes = SQL_TYPES.checkDatabases(spec.model(), engineOf(spec.database()),
+                engineOf(spec.testDatabase()));
+        rejectModelErrors(sqlTypes.errors(), "Los tipos SQL del modelo tienen ");
         rejectSequencesWithoutSupport(spec);
-        Set<String> requiredByModel = groupsRequiredByModel(spec);
-        requireGroupsInCatalog(requiredByModel);
+        rejectDriversThatDoNotFit(spec);
+        Set<String> automatic = new LinkedHashSet<>(groupsRequiredByModel(spec));
+        automatic.addAll(groupsRequiredByContainers(spec));
+        requireGroupsInCatalog(automatic);
 
-        ResolvedSelection selection = new DependencySelector(catalog).select(withGroups(spec, requiredByModel));
+        ResolvedSelection selection = new DependencySelector(catalog).select(withGroups(spec, automatic));
         rejectDatabaseGroupsChosenDirectly(spec);
         rejectGroupsThatNeedADatabase(spec);
         rejectGroupsWithSecurityArtifacts(selection.groups());
         ResolvedSecurity security = securityResolver.resolve(spec.security(), spec.build().reactive());
 
-        List<Dependency> dependencies = Stream.concat(selection.dependencies().stream(),
-                security.dependencies().stream()).toList();
+        List<Dependency> dependencies = Stream.of(
+                        selection.dependencies().stream(),
+                        testcontainersModule(spec).stream(),
+                        security.dependencies().stream())
+                .flatMap(Function.identity())
+                .toList();
         Map<String, String> overrides = spec.versionOverrides();
         rejectOverridesOutsideTheProject(dependencies, overrides);
         rejectOverridesForSpringBootArtifacts(dependencies, overrides);
@@ -138,7 +187,7 @@ public final class ProjectPlanner {
         List<PlannedDependency> planned = dependencies.stream()
                 .map(dependency -> new PlannedDependency(dependency, versionOf(dependency, overrides)))
                 .toList();
-        return new ProjectPlan(spec, springBootVersion(planned), planned, security);
+        return new ProjectPlan(spec, springBootVersion(planned), planned, security, sqlTypes.testChanges());
     }
 
     /**
@@ -157,6 +206,45 @@ public final class ProjectPlanner {
             ids.add(modelGroups.validationGroupId());
         }
         return ids;
+    }
+
+    /**
+     * Grupos que los contenedores agregan solos al proyecto.
+     *
+     * @param spec proyecto pedido
+     * @return ids de los grupos, en orden: Docker Compose y Testcontainers
+     */
+    public Set<String> groupsRequiredByContainers(final ProjectSpec spec) {
+        Set<String> ids = new LinkedHashSet<>();
+        if (spec.usesDockerCompose()) {
+            ids.add(containerGroups.dockerComposeGroupId());
+        }
+        if (spec.usesTestcontainers()) {
+            ids.add(containerGroups.testcontainersGroupId());
+        }
+        return ids;
+    }
+
+    /**
+     * Motor de una conexión.
+     *
+     * @param connection conexión, o {@code null}
+     * @return su motor, o {@code null} si no hay conexión
+     */
+    private static DatabaseEngine engineOf(final DatabaseConnection connection) {
+        return connection == null ? null : connection.engine();
+    }
+
+    /**
+     * Módulo de Testcontainers del motor de pruebas.
+     *
+     * @param spec proyecto pedido
+     * @return la librería de pruebas, o vacío si no se usa Testcontainers
+     */
+    private static Optional<Dependency> testcontainersModule(final ProjectSpec spec) {
+        return spec.usesTestcontainers()
+                ? spec.testDatabase().engine().testcontainersDependency()
+                : Optional.empty();
     }
 
     /**
@@ -179,17 +267,16 @@ public final class ProjectPlanner {
     }
 
     /**
-     * Rechaza el proyecto si el modelo tiene errores; los avisos no cuentan.
+     * Rechaza el proyecto si hay errores del modelo.
      *
-     * @param model modelo
+     * @param errors  errores encontrados
+     * @param subject inicio del mensaje, por ejemplo {@code El modelo tiene }
      * @throws DomainValidationException con el total de errores y los primeros
      */
-    private static void rejectInvalidModel(final DomainModel model) {
-        ModelValidation validation = MODEL_VALIDATOR.validate(model);
-        if (!validation.hasErrors()) {
+    private static void rejectModelErrors(final List<ModelIssue> errors, final String subject) {
+        if (errors.isEmpty()) {
             return;
         }
-        List<ModelIssue> errors = validation.errors();
         String shown = errors.stream()
                 .limit(SHOWN_MODEL_ERRORS)
                 .map(issue -> issue.location() + ": " + issue.message())
@@ -197,7 +284,7 @@ public final class ProjectPlanner {
         String more = errors.size() > SHOWN_MODEL_ERRORS
                 ? " (y " + (errors.size() - SHOWN_MODEL_ERRORS) + " más)"
                 : "";
-        throw new DomainValidationException("El modelo tiene " + errors.size()
+        throw new DomainValidationException(subject + errors.size()
                 + (errors.size() == 1 ? " error" : " errores") + "; corríjalos en el paso Modelo. " + shown + more);
     }
 
@@ -221,28 +308,70 @@ public final class ProjectPlanner {
     }
 
     /**
-     * Verifica que los grupos que necesita el modelo existan en el catálogo.
+     * Rechaza las bases cuyo driver no sirve para el proyecto: todas necesitan
+     * JDBC y, en un proyecto reactivo, también R2DBC. Un grupo de driver que no
+     * está en el catálogo no tiene ninguno.
      *
-     * @param groupIds grupos requeridos por el modelo
-     * @throws DomainValidationException nombrando el grupo y la propiedad que lo configura
+     * @param spec proyecto pedido
+     * @throws DomainValidationException nombrando el motor y los drivers que faltan
      */
-    private void requireGroupsInCatalog(final Set<String> groupIds) {
-        for (String id : groupIds) {
-            if (catalog.findGroup(id).isEmpty()) {
-                String property = id.equals(modelGroups.persistenceGroupId())
-                        ? "app.model.persistence-group"
-                        : "app.model.validation-group";
-                throw new DomainValidationException("El modelo necesita el grupo '" + id + "' (" + property
-                        + "), pero no existe en el catálogo");
+    private void rejectDriversThatDoNotFit(final ProjectSpec spec) {
+        boolean reactive = spec.build().reactive();
+        for (DatabaseConnection connection : spec.databases()) {
+            List<String> missing = catalog.findGroup(connection.engine().driverGroupId())
+                    .map(DriverSupport::of)
+                    .orElse(DriverSupport.NONE)
+                    .missingFor(reactive);
+            if (!missing.isEmpty()) {
+                String what = missing.size() == 1
+                        ? "la dependencia " + missing.getFirst()
+                        : "las dependencias " + String.join(" y ", missing);
+                throw new DomainValidationException("El driver de " + connection.engine().label() + " no tiene "
+                        + what + (reactive ? ", que necesita un proyecto reactivo" : "")
+                        + ": agréguela al grupo de driver del motor o elija otro motor");
             }
         }
     }
 
     /**
-     * Petición de selección del proyecto con los grupos del modelo agregados.
+     * Verifica que los grupos que se agregan solos existan en el catálogo.
+     *
+     * @param groupIds grupos requeridos por el modelo y los contenedores
+     * @throws DomainValidationException nombrando el grupo y la propiedad que lo configura
+     */
+    private void requireGroupsInCatalog(final Set<String> groupIds) {
+        for (String id : groupIds) {
+            if (catalog.findGroup(id).isEmpty()) {
+                throw new DomainValidationException("El proyecto necesita el grupo '" + id + "' ("
+                        + propertyOf(id) + "), pero no existe en el catálogo");
+            }
+        }
+    }
+
+    /**
+     * Propiedad que configura un grupo automático.
+     *
+     * @param id id del grupo
+     * @return nombre de la propiedad en {@code application.properties}
+     */
+    private String propertyOf(final String id) {
+        if (id.equals(modelGroups.persistenceGroupId())) {
+            return "app.model.persistence-group";
+        }
+        if (id.equals(modelGroups.validationGroupId())) {
+            return "app.model.validation-group";
+        }
+        if (id.equals(containerGroups.dockerComposeGroupId())) {
+            return "app.containers.docker-compose-group";
+        }
+        return "app.containers.testcontainers-group";
+    }
+
+    /**
+     * Petición de selección del proyecto con los grupos automáticos agregados.
      *
      * @param spec  proyecto pedido
-     * @param extra grupos que agrega el modelo
+     * @param extra grupos que agregan el modelo y los contenedores
      * @return petición para el selector
      */
     private static SelectionRequest withGroups(final ProjectSpec spec, final Set<String> extra) {
@@ -378,16 +507,14 @@ public final class ProjectPlanner {
 
     /**
      * Rechaza los grupos activos que traen artefactos del catálogo de
-     * seguridad, para que esas librerías solo entren por el paso Seguridad.
+     * seguridad, de la base o de algún método, para que esas librerías solo
+     * entren por el paso Seguridad.
      *
      * @param groups grupos activos de la selección
      * @throws DomainValidationException si hay alguno; el mensaje los nombra
      */
     private void rejectGroupsWithSecurityArtifacts(final List<DependencyGroup> groups) {
-        Set<String> securityArtifacts = securityCatalog.mechanisms().stream()
-                .flatMap(mechanism -> mechanism.dependencies().stream())
-                .map(Dependency::coordinates)
-                .collect(Collectors.toSet());
+        Set<String> securityArtifacts = securityCatalog.artifacts();
         List<String> offending = groups.stream()
                 .filter(group -> group.dependencies().stream()
                         .map(Dependency::coordinates)

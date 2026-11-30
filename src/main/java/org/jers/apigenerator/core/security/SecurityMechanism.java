@@ -11,11 +11,16 @@ import java.util.Set;
 /**
  * Método de seguridad que el usuario puede elegir para su proyecto.
  *
+ * <p>Sus dependencias son solo las propias del método. Las comunes a todos,
+ * como Spring Security y sus pruebas, están en la base del
+ * {@link SecurityCatalog} y entran siempre que se elige algún método.</p>
+ *
  * @param id                identificador estable, con formato slug
  * @param name              nombre visible
  * @param description       explicación breve; vacía si no se indica, nunca {@code null}
  * @param role              para qué sirve
- * @param dependencies      artefactos que agrega al proyecto; nunca vacía
+ * @param dependencies      artefactos propios que agrega además de la base;
+ *                          puede estar vacía, nunca {@code null}
  * @param reactiveSupported si funciona en proyectos reactivos (WebFlux)
  * @param requiresIssuer    si necesita un emisor de tokens: servidor propio o
  *                          proveedor externo
@@ -37,23 +42,17 @@ public record SecurityMechanism(
     /**
      * Valida el método y protege sus colecciones.
      *
-     * @throws NullPointerException      si falta el tipo, la lista de
-     *                                   dependencias o alguno de sus elementos
+     * @throws NullPointerException      si falta el tipo o alguna dependencia es {@code null}
      * @throws DomainValidationException si el id o el nombre no son válidos,
-     *                                   no tiene dependencias, pide emisor sin
-     *                                   poder hacerlo o declara un choque
-     *                                   consigo mismo
+     *                                   pide emisor sin poder hacerlo o
+     *                                   declara un choque consigo mismo
      */
     public SecurityMechanism {
         Preconditions.requireSlug(id, "id");
         Preconditions.requireText(name, "name");
         description = description == null ? "" : description.strip();
         Objects.requireNonNull(role, "role es obligatorio");
-        Objects.requireNonNull(dependencies, "dependencies es obligatoria");
-        if (dependencies.isEmpty()) {
-            throw new DomainValidationException("El método de seguridad '" + name + "' no tiene dependencias");
-        }
-        dependencies = List.copyOf(dependencies);
+        dependencies = dependencies == null ? List.of() : List.copyOf(dependencies);
         if (requiresIssuer && !role.mayRequireIssuer()) {
             throw new DomainValidationException("El método '" + name + "' es de tipo " + role.getLabel()
                     + ": solo la autenticación de la API y el inicio de sesión pueden necesitar emisor de tokens");
@@ -62,5 +61,16 @@ public record SecurityMechanism(
         if (conflictsWith.contains(id)) {
             throw new DomainValidationException("El método '" + id + "' no puede chocar consigo mismo");
         }
+    }
+
+    /**
+     * Copia del método con otras dependencias propias.
+     *
+     * @param newDependencies nuevas dependencias propias
+     * @return método igual en todo lo demás
+     */
+    public SecurityMechanism withDependencies(final List<Dependency> newDependencies) {
+        return new SecurityMechanism(id, name, description, role, newDependencies, reactiveSupported,
+                requiresIssuer, managesUsers, conflictsWith);
     }
 }

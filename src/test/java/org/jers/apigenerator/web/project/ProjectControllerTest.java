@@ -25,6 +25,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -104,6 +105,13 @@ class ProjectControllerTest {
                 .replace("\"versions\": {}", "\"versions\": {}, \"model\": " + model);
     }
 
+    /** Proyecto con las opciones extra y el contenedor indicados. */
+    private static String withExtras(final String json, final String container, final String extraOptions) {
+        return json
+                .replace("\"serverPort\": 8080}", "\"serverPort\": 8080, \"container\": \"" + container + "\"}")
+                .replace("\"configFormat\": \"YAML\"}", "\"configFormat\": \"YAML\", " + extraOptions + "}");
+    }
+
     @Test
     @DisplayName("Devuelve el plan con paquete base, versión de Spring Boot, versiones y URL JDBC")
     void returnsThePlan() throws Exception {
@@ -120,15 +128,67 @@ class ProjectControllerTest {
     }
 
     @Test
-    @DisplayName("Devuelve las opciones de Javadoc y pruebas tal como se pidieron")
+    @DisplayName("Devuelve las opciones tal como se pidieron; sin extras no hay contenedor, diagramas ni Postman")
     void returnsGenerationOptions() throws Exception {
         plan(projectJson("api-clientes", LAYERED, "null", "{}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.options.javadoc").value(true))
                 .andExpect(jsonPath("$.options.unitTests").value(false))
                 .andExpect(jsonPath("$.options.configFormat").value("YAML"))
+                .andExpect(jsonPath("$.options.diagrams").isEmpty())
+                .andExpect(jsonPath("$.options.postman.enabled").value(false))
+                .andExpect(jsonPath("$.container").value("NONE"))
                 .andExpect(jsonPath("$.persistence").value("IN_MEMORY"))
                 .andExpect(jsonPath("$.testPersistence").value("NONE"));
+    }
+
+    @Test
+    @DisplayName("Devuelve el contenedor, los diagramas y la colección Postman elegidos")
+    void returnsContainerDiagramsAndPostman() throws Exception {
+        plan(withExtras(modeledJson("null", CLIENT_MODEL), "PODMAN", """
+                "diagrams": ["CLASS", "SEQUENCE"],
+                "postman": {"enabled": true, "withEnvironment": false, "statusChecks": true}"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.container").value("PODMAN"))
+                .andExpect(jsonPath("$.options.diagrams", contains("CLASS", "SEQUENCE")))
+                .andExpect(jsonPath("$.options.postman.enabled").value(true))
+                .andExpect(jsonPath("$.options.postman.withEnvironment").value(false))
+                .andExpect(jsonPath("$.dependencies[*].artifactId", not(hasItem("spring-boot-docker-compose"))));
+    }
+
+    @Test
+    @DisplayName("El diagrama entidad‑relación sin base de desarrollo responde 400")
+    void entityRelationshipWithoutDatabaseIsRejected() throws Exception {
+        plan(withExtras(projectJson("api-clientes", LAYERED, "null", "{}"), "NONE",
+                "\"diagrams\": [\"ENTITY_RELATIONSHIP\"]"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail", containsString("Entidad‑relación")));
+    }
+
+    @Test
+    @DisplayName("La colección Postman sin entidades responde 400")
+    void postmanWithoutEntitiesIsRejected() throws Exception {
+        plan(withExtras(projectJson("api-clientes", LAYERED, "null", "{}"), "NONE",
+                "\"postman\": {\"enabled\": true, \"withEnvironment\": true, \"statusChecks\": true}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail", containsString("Postman")));
+    }
+
+    @Test
+    @DisplayName("Docker con una base que tiene servidor necesita el grupo de Docker Compose en el catálogo")
+    void dockerWithAServerDatabaseNeedsTheComposeGroup() throws Exception {
+        plan(withExtras(projectJson("api-clientes", LAYERED, POSTGRES, "{}"), "DOCKER", "\"diagrams\": []"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail", containsString("app.containers.docker-compose-group")));
+    }
+
+    @Test
+    @DisplayName("Informa los grupos que agregan Docker o Podman")
+    void returnsTheContainerGroups() throws Exception {
+        mockMvc.perform(get("/api/v1/projects/container-groups"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dockerComposeGroupId").value("docker-compose"))
+                .andExpect(jsonPath("$.testcontainersGroupId").value("testcontainers"));
     }
 
     @Test

@@ -1,0 +1,18 @@
+<div class="toolbar" role="toolbar" aria-label="Zoom del diagrama">
+  <button matButton type="button" (click)="zoomOut()" aria-label="Alejar" data-testid="zoom-out">−</button>
+  <span class="zoom" data-testid="zoom-level">{{ zoomLabel() }}</span>
+  <button matButton type="button" (click)="zoomIn()" aria-label="Acercar" data-testid="zoom-in">+</button>
+  <button matButton type="button" (click)="fit()" data-testid="zoom-fit">Ajustar</button>
+  <button matButton type="button" (click)="actualSize()" data-testid="zoom-reset">100 %</button>
+  <span class="hint">Ctrl + rueda para el zoom; arrastra para moverte.</span>
+</div>
+
+@if (renderError(); as message) {
+<p class="error" role="alert" data-testid="render-error">No se pudo dibujar el diagrama: {{ message }}</p>
+}
+
+<div #viewport class="viewport" [class.dragging]="dragging()" (wheel)="onWheel($event)"
+  (pointerdown)="startDrag($event)" (pointermove)="moveDrag($event)" (pointerup)="endDrag()"
+  (pointerleave)="endDrag()" data-testid="viewport">
+  <div #content class="content" [style.transform]="transform()" data-testid="diagram-content"></div>
+</div>

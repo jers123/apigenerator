@@ -20,7 +20,7 @@ export type MechanismForm = FormGroup<{
   managesUsers: FormControl<boolean>;
   /** Ids de los métodos con los que choca. */
   conflictsWith: FormControl<string[]>;
-  /** Artefactos que agrega, en orden. */
+  /** Artefactos propios que agrega además de la base; puede quedar vacía. */
   dependencies: FormArray<DependencyForm>;
 }>;
 
@@ -46,11 +46,11 @@ const issuerOnlyForAuthentication: ValidatorFn = (control) => {
 /**
  * Crea el formulario de un método.
  * @param definition método existente; sin él, una autenticación de la API
- *   reactiva con una dependencia en blanco
+ *   reactiva sin dependencias propias, porque le basta la base
  * @returns formulario con las reglas del método
  */
 export function mechanismForm(definition?: SecurityMechanismDefinition): MechanismForm {
-  const dependencies = definition ? definition.dependencies.map((d) => dependencyForm(d)) : [dependencyForm()];
+  const dependencies = (definition?.dependencies ?? []).map((dependency) => dependencyForm(dependency));
   return new FormGroup(
     {
       id: new FormControl(definition?.id ?? '', {
@@ -64,7 +64,7 @@ export function mechanismForm(definition?: SecurityMechanismDefinition): Mechani
       requiresIssuer: new FormControl(definition?.requiresIssuer ?? false, { nonNullable: true }),
       managesUsers: new FormControl(definition?.managesUsers ?? false, { nonNullable: true }),
       conflictsWith: new FormControl<string[]>([...(definition?.conflictsWith ?? [])], { nonNullable: true }),
-      dependencies: new FormArray(dependencies, { validators: atLeastOne }),
+      dependencies: new FormArray(dependencies),
     },
     { validators: issuerOnlyForAuthentication },
   );

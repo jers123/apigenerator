@@ -12,6 +12,10 @@ import java.util.Objects;
  * @param required    si es obligatorio ({@code NOT NULL} y {@code @NotNull})
  * @param unique      si su valor no se puede repetir
  * @param constraints restricciones; nunca {@code null}
+ * @param sqlType     plantilla del tipo SQL elegido en el motor de desarrollo,
+ *                    por ejemplo {@code text}; {@code null} usa el
+ *                    predeterminado de su tipo Java. Sin base de datos se
+ *                    ignora y un enum nunca tiene
  */
 public record Attribute(
         String id,
@@ -20,7 +24,8 @@ public record Attribute(
         AttributeType type,
         boolean required,
         boolean unique,
-        AttributeConstraints constraints) {
+        AttributeConstraints constraints,
+        String sqlType) {
 
     /**
      * Normaliza los textos y completa las restricciones vacías.
@@ -34,6 +39,23 @@ public record Attribute(
         columnName = ModelText.optional(columnName);
         Objects.requireNonNull(type, "type es obligatorio");
         constraints = constraints == null ? AttributeConstraints.none() : constraints;
+        sqlType = type.usesEnum() ? null : ModelText.optional(sqlType);
+    }
+
+    /**
+     * Crea un atributo con el tipo SQL predeterminado de su tipo Java.
+     *
+     * @param id          id interno
+     * @param name        nombre en camelCase
+     * @param columnName  columna escrita, o {@code null}
+     * @param type        tipo del atributo
+     * @param required    si es obligatorio
+     * @param unique      si su valor no se puede repetir
+     * @param constraints restricciones, o {@code null}
+     */
+    public Attribute(final String id, final String name, final String columnName, final AttributeType type,
+                     final boolean required, final boolean unique, final AttributeConstraints constraints) {
+        this(id, name, columnName, type, required, unique, constraints, null);
     }
 
     /**
@@ -43,5 +65,15 @@ public record Attribute(
      */
     public String effectiveColumnName() {
         return columnName != null ? columnName : ModelNaming.snakeCase(name);
+    }
+
+    /**
+     * Copia del atributo con otro tipo SQL.
+     *
+     * @param value plantilla nueva, o {@code null} para el predeterminado
+     * @return atributo nuevo con el resto igual
+     */
+    public Attribute withSqlType(final String value) {
+        return new Attribute(id, name, columnName, type, required, unique, constraints, value);
     }
 }

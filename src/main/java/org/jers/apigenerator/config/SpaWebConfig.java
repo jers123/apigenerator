@@ -13,9 +13,11 @@ import java.util.List;
  * Configura Spring MVC para servir la aplicación Angular empaquetada.
  *
  * <p>Los archivos que existen en {@code classpath:/static/} se entregan tal
- * cual (JS, CSS, imágenes). Cualquier otra ruta que no pertenezca a la API
- * ni a la documentación OpenAPI se responde con {@code index.html}, para que
- * el enrutador de Angular la resuelva en el navegador.</p>
+ * cual (JS, CSS, imágenes, documentos). Una ruta de Angular, sin extensión y
+ * fuera de la API y de la documentación OpenAPI, se responde con
+ * {@code index.html} para que el enrutador la resuelva en el navegador. Un
+ * archivo que no existe, como {@code docs/x.md}, responde 404 en lugar de
+ * {@code index.html}.</p>
  */
 @Configuration
 public class SpaWebConfig implements WebMvcConfigurer {
@@ -51,8 +53,23 @@ public class SpaWebConfig implements WebMvcConfigurer {
     }
 
     /**
-     * Resolvedor que entrega el recurso pedido si existe y, en caso
-     * contrario, la página {@code index.html} de Angular.
+     * Indica si una ruta que no existe como archivo es una ruta de Angular.
+     *
+     * @param resourcePath ruta relativa pedida por el navegador, sin la barra inicial
+     * @return {@code true} si no es de la API ni de OpenAPI y su último
+     *         segmento no tiene extensión
+     */
+    static boolean servesIndex(final String resourcePath) {
+        if (EXCLUDED_PREFIXES.stream().anyMatch(resourcePath::startsWith)) {
+            return false;
+        }
+        String lastSegment = resourcePath.substring(resourcePath.lastIndexOf('/') + 1);
+        return !lastSegment.contains(".");
+    }
+
+    /**
+     * Resolvedor que entrega el recurso pedido si existe y, si es una ruta de
+     * Angular, la página {@code index.html}.
      */
     private static final class SpaFallbackResolver extends PathResourceResolver {
 
@@ -62,7 +79,7 @@ public class SpaWebConfig implements WebMvcConfigurer {
          * @param resourcePath ruta relativa pedida por el navegador
          * @param location     ubicación base de los recursos estáticos
          * @return el recurso encontrado, {@code index.html} como respaldo, o
-         *         {@code null} si la ruta está excluida y no existe
+         *         {@code null} para responder 404
          * @throws IOException si falla el acceso al recurso
          */
         @Override
@@ -72,21 +89,11 @@ public class SpaWebConfig implements WebMvcConfigurer {
             if (requested.exists() && requested.isReadable()) {
                 return requested;
             }
-            if (isExcluded(resourcePath)) {
+            if (!servesIndex(resourcePath)) {
                 return null;
             }
             Resource index = location.createRelative(INDEX_FILE);
             return index.exists() ? index : null;
-        }
-
-        /**
-         * Indica si la ruta pertenece a la API o a la documentación OpenAPI.
-         *
-         * @param resourcePath ruta relativa pedida por el navegador
-         * @return {@code true} si la ruta no debe recibir {@code index.html}
-         */
-        private static boolean isExcluded(final String resourcePath) {
-            return EXCLUDED_PREFIXES.stream().anyMatch(resourcePath::startsWith);
         }
     }
 }

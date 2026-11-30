@@ -1,0 +1,70 @@
+<div class="header">
+  <mat-button-toggle-group [value]="view()" (change)="chooseView($event.value)" aria-label="Tipo de diagrama"
+    data-testid="diagram-view">
+    <mat-button-toggle value="LOGICAL" data-testid="view-logical">Lógico (clases)</mat-button-toggle>
+    <mat-button-toggle value="PHYSICAL" [disabled]="engine() === null" data-testid="view-physical">
+      Físico (entidad‑relación)
+    </mat-button-toggle>
+  </mat-button-toggle-group>
+
+  @if (editable()) {
+  <div class="actions">
+    <button matButton type="button" (click)="copy()" [disabled]="!current()" data-testid="copy-mermaid">
+      Copiar Mermaid
+    </button>
+    <button matButton type="button" (click)="download()" [disabled]="!current()" data-testid="download-svg">
+      Descargar SVG
+    </button>
+    @if (copyStatus(); as status) {
+    <span class="hint" role="status" data-testid="copy-status">{{ status }}</span>
+    }
+  </div>
+  }
+</div>
+
+@if (engine() === null) {
+<p class="hint" data-testid="physical-hint">
+  Elige la base de datos de desarrollo en el paso Bases de datos para ver el diagrama físico con sus tipos SQL.
+</p>
+}
+
+<div class="loading">
+  @if (diagrams.isLoading()) {
+  <mat-progress-bar mode="indeterminate" />
+  }
+</div>
+
+@if (loadError(); as message) {
+<p class="error" role="alert" data-testid="diagram-error">No se pudo obtener el diagrama: {{ message }}</p>
+}
+
+@if (errors().length > 0) {
+<section class="warning" role="alert" data-testid="diagram-warning">
+  <p class="warning-title">
+    El modelo tiene {{ errors().length }} {{ errors().length === 1 ? 'error' : 'errores' }}: el diagrama omite lo
+    que no se puede dibujar.
+  </p>
+  <ul class="warning-list">
+    @for (issue of errors(); track $index) {
+    <li>
+      @if (editable()) {
+      <button type="button" class="issue" (click)="issueSelected.emit(issue)" [attr.data-testid]="'diagram-issue-' + $index">
+        ⛔ {{ issue.location }}: {{ issue.message }}
+      </button>
+      } @else {
+      <span class="issue">⛔ {{ issue.location }}: {{ issue.message }}</span>
+      }
+    </li>
+    }
+  </ul>
+</section>
+}
+
+@if (empty()) {
+<p class="hint" data-testid="diagram-empty">Agrega superclases o entidades para ver el diagrama.</p>
+} @else {
+<app-diagram-viewer [diagram]="current()" [selectable]="editable()" (nodeSelected)="elementSelected.emit($event)" />
+@if (editable()) {
+<p class="hint">Pulsa una tabla o clase para editarla.</p>
+}
+}

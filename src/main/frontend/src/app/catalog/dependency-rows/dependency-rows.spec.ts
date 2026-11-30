@@ -27,9 +27,10 @@ describe('DependencyRows', () => {
     TestBed.tick();
   }
 
-  async function render(rows: FormArray<DependencyForm>) {
+  async function render(rows: FormArray<DependencyForm>, allowEmpty = false) {
     const fixture = TestBed.createComponent(DependencyRows);
     fixture.componentRef.setInput('rows', rows);
+    fixture.componentRef.setInput('allowEmpty', allowEmpty);
     TestBed.tick();
     await settle();
     return fixture;
@@ -63,5 +64,16 @@ describe('DependencyRows', () => {
 
     expect(rows.length).toBe(2);
     expect(remove().disabled).toBe(false);
+  });
+
+  it('con allowEmpty deja quitar la última y muestra que no hay dependencias', async () => {
+    const rows = new FormArray([dependencyForm()]);
+    const fixture = await render(rows, true);
+
+    page(fixture).querySelector<HTMLButtonElement>('[data-testid="remove-0"]')!.click();
+    await settle();
+
+    expect(rows.length).toBe(0);
+    expect(page(fixture).querySelector('[data-testid="no-dependencies"]')).not.toBeNull();
   });
 });

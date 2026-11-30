@@ -3,17 +3,21 @@ import { HttpTestingController, provideHttpClientTesting } from "@angular/common
 import { TestBed } from "@angular/core/testing";
 import { firstValueFrom } from "rxjs";
 import { SecurityApi } from "./security-api";
-import { IdentityProviderDefinition, SecurityMechanismDefinition } from "./security.models";
+import { IdentityProviderDefinition, SecurityBaseDefinition, SecurityMechanismDefinition } from "./security.models";
 
 describe('SecurityApi', () => {
   let api: SecurityApi;
   let http: HttpTestingController;
 
+  const starter = {
+    name: 'Spring Security', groupId: 'org.springframework.boot', artifactId: 'spring-boot-starter-security',
+    version: null, kind: 'LIBRARY' as const, mavenScope: 'COMPILE' as const, gradleScope: 'IMPLEMENTATION' as const,
+    includedByDefault: true, reactive: false,
+  };
+  const base: SecurityBaseDefinition = { dependencies: [starter] };
   const cors: SecurityMechanismDefinition = {
     id: 'cors', name: 'CORS', description: '', role: 'ADD_ON', reactiveSupported: true, requiresIssuer: false,
-    managesUsers: false, conflictsWith: [],
-    dependencies: [{ name: 'Spring Security', groupId: 'org.springframework.boot', artifactId: 'spring-boot-starter-security',
-      version: null, kind: 'LIBRARY', mavenScope: 'COMPILE', gradleScope: 'IMPLEMENTATION', includedByDefault: true, reactive: false }],
+    managesUsers: false, conflictsWith: [], dependencies: [],
   };
   const auth0: IdentityProviderDefinition = {
     id: 'auth0', name: 'Auth0', description: '', hosting: 'CLOUD', issuerUriTemplate: 'https://{domain}/',
@@ -28,6 +32,18 @@ describe('SecurityApi', () => {
   });
 
   afterEach(() => http.verify());
+
+  it('lee y reemplaza las dependencias base con GET y PUT', async () => {
+    const read = firstValueFrom(api.base());
+    http.expectOne({ method: 'GET', url: '/api/v1/security/base' }).flush(base);
+    expect(await read).toEqual(base);
+
+    const saved = firstValueFrom(api.updateBase(base));
+    const put = http.expectOne({ method: 'PUT', url: '/api/v1/security/base' });
+    expect(put.request.body).toEqual(base);
+    put.flush(base);
+    expect(await saved).toEqual(base);
+  });
 
   it('lista los métodos con GET', async () => {
     const result = firstValueFrom(api.mechanisms());

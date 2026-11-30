@@ -1,14 +1,14 @@
 import { FormControl, FormGroup, FormRecord, Validators } from "@angular/forms";
-import { ArchitectureRequest, ArchitectureStyle, BuildSettingsRequest, ConfigFormat, DatabaseConnectionRequest, DesignPatternId, IssuerRequest, IssuerType, ModuleLayout, Packaging, ProjectMetadataRequest, ProjectRequest, SecurityRequest } from "./project.models";
+import { ArchitectureRequest, ArchitectureStyle, BuildSettingsRequest, ConfigFormat, ContainerDependencyGroups, ContainerRuntime, DatabaseConnectionRequest, DEFAULT_DIAGRAMS, DesignPatternId, DIAGRAM_KINDS, DiagramKind, GenerationOptions, IssuerRequest, IssuerType, ModuleLayout, Packaging, POSTMAN_DISABLED, PostmanOptions, ProjectMetadataRequest, ProjectRequest, SecurityRequest } from "./project.models";
 import { BuildTool } from "../catalog/catalog.models";
 import { notBlank, SLUG_PATTERN } from "../catalog/group-editor/group-form";
 import { DatabaseEngine } from "../database/database.models";
-import { modelForm, ModelForm, toDomainModel } from "../model/model-form";
-import { AttributeConstraints, DomainModel, ModelDependencyGroups } from "../model/model.models";
+import { modelForm, ModelForm, NO_CONSTRAINTS, toDomainModel } from "../model/model-form";
+import { Attribute, AttributeConstraints, DomainModel, EMPTY_DOMAIN_MODEL, Entity, ModelDependencyGroups, Relation, Superclass } from "../model/model.models";
 import { IdentityProviderDefinition } from "../security/security.models";
 
 /** Versiones LTS de Java que admite Spring Boot 4. */
-export const JAVA_VERSIONS: readonly number[] = [17, 21, 25, 27];
+export const JAVA_VERSIONS: readonly number[] = [17, 21, 25];
 
 /** Mayor número de puerto TCP válido. */
 const MAX_PORT = 65_535;
@@ -18,6 +18,12 @@ const GROUP_ID_PATTERN = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/;
 
 /** Nombre de base válido en las URL JDBC; igual que en `DatabaseConnection` del backend. */
 const DATABASE_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]*$/;
+
+/** Nombre de base que se propone para desarrollo. */
+const DEFAULT_DATABASE_NAME = 'app';
+
+/** Nombre de base que se propone para pruebas. */
+const DEFAULT_TEST_DATABASE_NAME = 'app_test';
 
 /** Paso "Proyecto": identidad y opciones de construcción. */
 export type BasicsForm = FormGroup<{
@@ -39,6 +45,8 @@ export type BasicsForm = FormGroup<{
   reactive: FormControl<boolean>;
   /** Puerto HTTP; `null` mientras el campo está vacío. */
   serverPort: FormControl<number | null>;
+  /** Herramienta de contenedores. */
+  container: FormControl<ContainerRuntime>;
 }>;
 
 /** Paso "Arquitectura". */
@@ -105,10 +113,22 @@ export type SecurityForm = FormGroup<{
 
 /** Paso "Dependencias". */
 export type DependenciesForm = FormGroup<{
-  /** Grupos marcados por el usuario, sin los de base de datos, de build ni del modelo. */
+  /** Grupos marcados por el usuario, sin los de base de datos, de build, del modelo ni de contenedores. */
   groupIds: FormControl<readonly string[]>;
   /** Versiones que cambió el usuario, por clave `groupId:artifactId`. */
   versions: FormControl<Readonly<Record<string, string>>>;
+  /** Si los grupos vienen de un borrador; interno, no se envía. */
+  fromDraft: FormControl<boolean>;
+}>;
+
+/** Colección Postman del paso "Opciones". */
+export type PostmanForm = FormGroup<{
+  /** Si se genera la colección. */
+  enabled: FormControl<boolean>;
+  /** Si además se genera un archivo de entorno. */
+  withEnvironment: FormControl<boolean>;
+  /** Si cada petición verifica el código de estado. */
+  statusChecks: FormControl<boolean>;
 }>;
 
 /** Paso "Opciones". */
@@ -119,6 +139,10 @@ export type OptionsForm = FormGroup<{
   unitTests: FormControl<boolean>;
   /** Formato de los archivos de configuración. */
   configFormat: FormControl<ConfigFormat>;
+  /** Diagramas elegidos, aunque alguno no aplique todavía. */
+  diagrams: FormControl<readonly DiagramKind[]>;
+  /** Colección Postman. */
+  postman: PostmanForm;
 }>;
 
 /** Formulario completo del asistente. */
@@ -139,12 +163,27 @@ export type ProjectForm = FormGroup<{
   options: OptionsForm;
 }>;
 
+/** Lo que Docker o Podman agregan solos al proyecto. */
+export interface ContainerDependencies {
+  /** Grupos del catálogo: Docker Compose y Testcontainers, si aplican. */
+  readonly groupIds: readonly string[];
+  /** Módulo de Testcontainers del motor de pruebas, o `null` si no se usa. */
+  readonly testcontainersModule: string | null;
+}
+
+/** Sin contenedores, o mientras no llegan los ids del servidor. */
+export const NO_CONTAINER_DEPENDENCIES: ContainerDependencies = { groupIds: [], testcontainersModule: null };
+
 /**
- * Crea el formulario del asistente con valores iniciales válidos.
+ * Crea el formulario del asistente: vacío con valores iniciales válidos o
+ * lleno con una petición guardada.
+ * @param request petición de un borrador, ya completa; sin ella, un proyecto nuevo
+ * @param engines motores registrados, para recuperar el grupo del driver de
+ *   cada conexión guardada
  * @returns formulario listo para editar
  */
-export function projectForm(): ProjectForm {
-  return new FormGroup({
+export function projectForm(request?: ProjectRequest, engines: readonly DatabaseEngine[] = []): ProjectForm {
+  const form: ProjectForm = new FormGroup({
     basics: new FormGroup({
       groupId: new FormControl('com.example', {
         nonNullable: true,
@@ -160,6 +199,7 @@ export function projectForm(): ProjectForm {
       serverPort: new FormControl<number | null>(8080, {
         validators: [Validators.required, Validators.min(1), Validators.max(MAX_PORT)],
       }),
+      container: new FormControl<ContainerRuntime>('NONE', { nonNullable: true }),
     }),
     architecture: new FormGroup({
       style: new FormControl<ArchitectureStyle>('LAYERED', { nonNullable: true }),
@@ -168,9 +208,9 @@ export function projectForm(): ProjectForm {
     }),
     databases: new FormGroup({
       useDatabase: new FormControl(false, { nonNullable: true }),
-      database: connectionForm('app'),
+      database: connectionForm(DEFAULT_DATABASE_NAME),
       useTestDatabase: new FormControl(false, { nonNullable: true }),
-      testDatabase: connectionForm('app_test'),
+      testDatabase: connectionForm(DEFAULT_TEST_DATABASE_NAME),
     }),
     security: new FormGroup({
       apiAuthenticationId: new FormControl<string | null>(null),
@@ -178,17 +218,308 @@ export function projectForm(): ProjectForm {
       addOnIds: new FormControl<readonly string[]>([], { nonNullable: true }),
       issuer: issuerForm(),
     }),
-    model: modelForm(),
+    model: modelForm(request?.model),
     dependencies: new FormGroup({
       groupIds: new FormControl<readonly string[]>([], { nonNullable: true }),
       versions: new FormControl<Readonly<Record<string, string>>>({}, { nonNullable: true }),
+      fromDraft: new FormControl(false, { nonNullable: true }),
     }),
     options: new FormGroup({
       javadoc: new FormControl(true, { nonNullable: true }),
       unitTests: new FormControl(true, { nonNullable: true }),
       configFormat: new FormControl<ConfigFormat>('YAML', { nonNullable: true }),
+      diagrams: new FormControl<readonly DiagramKind[]>([...DEFAULT_DIAGRAMS], { nonNullable: true }),
+      postman: new FormGroup({
+        enabled: new FormControl(POSTMAN_DISABLED.enabled, { nonNullable: true }),
+        withEnvironment: new FormControl(POSTMAN_DISABLED.withEnvironment, { nonNullable: true }),
+        statusChecks: new FormControl(POSTMAN_DISABLED.statusChecks, { nonNullable: true }),
+      }),
     }),
   });
+  if (request) {
+    hydrate(form, request, engines);
+  }
+  return form;
+}
+
+/**
+ * Llena el formulario con una petición guardada; el modelo ya se creó con ella.
+ * @param form formulario recién creado
+ * @param request petición completa
+ * @param engines motores registrados
+ */
+function hydrate(form: ProjectForm, request: ProjectRequest, engines: readonly DatabaseEngine[]): void {
+  form.controls.basics.patchValue({ ...request.metadata, ...request.build });
+  form.controls.architecture.setValue({
+    style: request.architecture.style,
+    layout: request.architecture.layout,
+    patterns: [...request.architecture.patterns],
+  });
+
+  const databases = form.controls.databases.controls;
+  databases.useDatabase.setValue(request.database !== null);
+  hydrateConnection(databases.database, request.database, engines);
+  databases.useTestDatabase.setValue(request.testDatabase !== null);
+  hydrateConnection(databases.testDatabase, request.testDatabase, engines);
+
+  const security = form.controls.security.controls;
+  security.apiAuthenticationId.setValue(request.security.apiAuthenticationId);
+  security.browserLoginId.setValue(request.security.browserLoginId);
+  security.addOnIds.setValue([...request.security.addOnIds]);
+  hydrateIssuer(security.issuer, request.security.issuer);
+
+  form.controls.dependencies.setValue({
+    groupIds: [...request.dependencyGroupIds],
+    versions: { ...request.versions },
+    fromDraft: true,
+  });
+  const options = request.options;
+  form.controls.options.setValue({
+    javadoc: options.javadoc,
+    unitTests: options.unitTests,
+    configFormat: options.configFormat,
+    diagrams: [...(options.diagrams ?? DEFAULT_DIAGRAMS)],
+    postman: { ...POSTMAN_DISABLED, ...options.postman },
+  });
+}
+
+/**
+ * Llena una conexión guardada. Sin servidor guardado, el motor era
+ * embebido: servidor y puerto quedan deshabilitados.
+ * @param connection conexión del formulario, deshabilitada
+ * @param saved conexión guardada, o `null` si esa base no se usaba
+ * @param engines motores registrados
+ */
+function hydrateConnection(
+  connection: ConnectionForm,
+  saved: DatabaseConnectionRequest | null,
+  engines: readonly DatabaseEngine[],
+): void {
+  if (saved === null) {
+    return;
+  }
+  connection.enable();
+  connection.setValue({
+    engineId: saved.engineId,
+    driverGroupId: engines.find((engine) => engine.id === saved.engineId)?.driverGroupId ?? '',
+    host: saved.host ?? 'localhost',
+    port: saved.port,
+    databaseName: saved.databaseName,
+    username: saved.username,
+    password: saved.password,
+  });
+  if (saved.host === null) {
+    connection.controls.host.disable();
+    connection.controls.port.disable();
+  }
+}
+
+/**
+ * Llena el emisor guardado: lo habilita y crea un campo por cada dato del proveedor.
+ * @param issuer emisor del formulario, deshabilitado
+ * @param saved emisor guardado, o `null` si no había
+ */
+function hydrateIssuer(issuer: IssuerForm, saved: IssuerRequest | null): void {
+  if (saved === null) {
+    return;
+  }
+  setIssuerEnabled(issuer, true);
+  chooseIssuerType(issuer, saved.type);
+  if (saved.type === 'PROVIDER') {
+    issuer.controls.providerId.setValue(saved.providerId ?? '');
+    for (const [key, value] of Object.entries(saved.values)) {
+      issuer.controls.values.addControl(key, new FormControl(value, { nonNullable: true, validators: notBlank }));
+    }
+  }
+}
+
+/**
+ * Indica si un valor es un objeto JSON (no lista ni `null`).
+ * @param value valor leído
+ * @returns `true` si es un objeto
+ */
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Lee un objeto con tolerancia.
+ * @param value valor leído
+ * @returns el objeto, o uno vacío si no lo es
+ */
+function asObject(value: unknown): Record<string, unknown> {
+  return isObject(value) ? value : {};
+}
+
+/**
+ * Lee una lista con tolerancia.
+ * @param value valor leído
+ * @returns la lista, o una vacía si no lo es
+ */
+function asArray(value: unknown): readonly unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+/**
+ * Indica si un valor es un texto.
+ * @param value valor leído
+ * @returns `true` si es un texto
+ */
+function isString(value: unknown): value is string {
+  return typeof value === 'string';
+}
+
+/**
+ * Indica si un valor es un tipo de diagrama conocido.
+ * @param value valor leído
+ * @returns `true` si es uno de {@link DIAGRAM_KINDS}
+ */
+function isDiagramKind(value: unknown): value is DiagramKind {
+  return DIAGRAM_KINDS.some((kind) => kind.value === value);
+}
+
+/**
+ * Completa las opciones guardadas. Un borrador anterior a los diagramas
+ * recibe los de un proyecto nuevo; sin colección Postman, queda apagada.
+ * @param raw opciones tal como llegaron
+ * @param defaults opciones de un proyecto nuevo
+ * @returns opciones completas
+ */
+function completeOptions(raw: unknown, defaults: GenerationOptions): GenerationOptions {
+  const options = asObject(raw);
+  return {
+    ...defaults,
+    ...options,
+    diagrams: Array.isArray(options['diagrams']) ? options['diagrams'].filter(isDiagramKind) : [...DEFAULT_DIAGRAMS],
+    postman: { ...POSTMAN_DISABLED, ...asObject(options['postman']) } as PostmanOptions,
+  } as GenerationOptions;
+}
+
+/**
+ * Completa el contenido de un borrador, que puede venir incompleto de un
+ * archivo importado, editado a mano o guardado con una versión anterior:
+ * cada parte que falte toma el valor de un proyecto nuevo, y lo que trae se
+ * conserva.
+ * @param raw contenido tal como llegó
+ * @returns petición completa, lista para {@link projectForm}
+ */
+export function completeRequest(raw: unknown): ProjectRequest {
+  const defaults = toProjectRequest(projectForm());
+  const request = asObject(raw);
+  const security = asObject(request['security']);
+  const issuer = security['issuer'];
+  return {
+    metadata: { ...defaults.metadata, ...asObject(request['metadata']) } as ProjectMetadataRequest,
+    build: { ...defaults.build, ...asObject(request['build']) } as BuildSettingsRequest,
+    architecture: { ...defaults.architecture, ...asObject(request['architecture']) } as ArchitectureRequest,
+    options: completeOptions(request['options'], defaults.options),
+    dependencyGroupIds: asArray(request['dependencyGroupIds']).filter(isString),
+    database: completeConnection(request['database'], DEFAULT_DATABASE_NAME),
+    testDatabase: completeConnection(request['testDatabase'], DEFAULT_TEST_DATABASE_NAME),
+    versions: Object.fromEntries(
+      Object.entries(asObject(request['versions'])).filter((entry): entry is [string, string] => isString(entry[1])),
+    ),
+    security: {
+      ...defaults.security,
+      ...security,
+      addOnIds: asArray(security['addOnIds']).filter(isString),
+      issuer: isObject(issuer) ? ({ providerId: null, values: {}, ...issuer } as IssuerRequest) : null,
+    } as SecurityRequest,
+    model: completeModel(request['model']),
+  };
+}
+
+/**
+ * Completa una conexión guardada.
+ * @param raw conexión tal como llegó
+ * @param databaseName nombre de base si falta
+ * @returns la conexión completa, o `null` si no había
+ */
+function completeConnection(raw: unknown, databaseName: string): DatabaseConnectionRequest | null {
+  if (!isObject(raw)) {
+    return null;
+  }
+  return {
+    engineId: '',
+    host: null,
+    port: null,
+    databaseName,
+    username: '',
+    password: '',
+    ...raw,
+  } as DatabaseConnectionRequest;
+}
+
+/**
+ * Completa un modelo guardado, también sus superclases, entidades,
+ * atributos y relaciones.
+ * @param raw modelo tal como llegó
+ * @returns modelo completo
+ */
+function completeModel(raw: unknown): DomainModel {
+  const model = asObject(raw);
+  return {
+    idSettings: { ...EMPTY_DOMAIN_MODEL.idSettings, ...asObject(model['idSettings']) } as DomainModel['idSettings'],
+    audit: { ...EMPTY_DOMAIN_MODEL.audit, ...asObject(model['audit']) } as DomainModel['audit'],
+    superclasses: asArray(model['superclasses']).map((value) => {
+      const superclass = asObject(value);
+      return {
+        name: '',
+        parentId: null,
+        ...superclass,
+        attributes: asArray(superclass['attributes']).map(completeAttribute),
+      } as unknown as Superclass;
+    }),
+    entities: asArray(model['entities']).map((value) => {
+      const entity = asObject(value);
+      return {
+        name: '',
+        tableName: null,
+        resourcePath: null,
+        sequenceName: null,
+        superclassId: null,
+        ...entity,
+        attributes: asArray(entity['attributes']).map(completeAttribute),
+        relations: asArray(entity['relations']).map(completeRelation),
+      } as unknown as Entity;
+    }),
+  };
+}
+
+/**
+ * Completa un atributo guardado.
+ * @param value atributo tal como llegó
+ * @returns atributo completo
+ */
+function completeAttribute(value: unknown): Attribute {
+  const attribute = asObject(value);
+  return {
+    name: '',
+    columnName: null,
+    required: false,
+    unique: false,
+    ...attribute,
+    type: { scalar: 'STRING', enumId: null, ...asObject(attribute['type']) },
+    constraints: { ...NO_CONSTRAINTS, ...asObject(attribute['constraints']) },
+  } as unknown as Attribute;
+}
+
+/**
+ * Completa una relación guardada.
+ * @param value relación tal como llegó
+ * @returns relación completa
+ */
+function completeRelation(value: unknown): Relation {
+  return {
+    name: '',
+    targetEntityId: '',
+    cardinality: 'MANY_TO_ONE',
+    required: false,
+    inverseName: null,
+    joinColumn: null,
+    joinTable: null,
+    ...asObject(value),
+  } as unknown as Relation;
 }
 
 /**
@@ -221,7 +552,7 @@ export function toMetadataRequest(basics: BasicsForm): ProjectMetadataRequest {
 /**
  * Opciones de construcción para la API.
  * @param basics paso "Proyecto"; debe ser válido
- * @returns opciones de construcción
+ * @returns opciones de construcción, con la herramienta de contenedores
  */
 export function toBuildRequest(basics: BasicsForm): BuildSettingsRequest {
   const value = basics.getRawValue();
@@ -231,6 +562,7 @@ export function toBuildRequest(basics: BasicsForm): BuildSettingsRequest {
     packaging: value.packaging,
     reactive: value.reactive,
     serverPort: value.serverPort ?? 0,
+    container: value.container,
   };
 }
 
@@ -245,11 +577,13 @@ export function toArchitectureRequest(architecture: ArchitectureForm): Architect
 }
 
 /**
- * Petición completa para `POST /api/v1/projects/plan` con lo elegido en todos
- * los pasos. Si hay base de pruebas, pide pruebas aunque la opción esté
- * apagada, porque esa base la usan las pruebas de integración.
+ * Petición con lo elegido en todos los pasos, tal como se guarda en un
+ * borrador. Si hay base de pruebas, pide pruebas aunque la opción esté
+ * apagada, porque esa base la usan las pruebas de integración. Los
+ * diagramas y la colección Postman van tal como los dejó el usuario, aunque
+ * todavía no apliquen.
  * @param form formulario del asistente
- * @returns petición lista para enviar
+ * @returns petición completa
  */
 export function toProjectRequest(form: ProjectForm): ProjectRequest {
   const databases = form.controls.databases.controls;
@@ -264,6 +598,8 @@ export function toProjectRequest(form: ProjectForm): ProjectRequest {
       javadoc: options.javadoc,
       unitTests: options.unitTests || testDatabase !== null,
       configFormat: options.configFormat,
+      diagrams: [...options.diagrams],
+      postman: { ...options.postman },
     },
     dependencyGroupIds: [...dependencies.groupIds],
     database: toConnectionRequest(databases.database),
@@ -272,6 +608,64 @@ export function toProjectRequest(form: ProjectForm): ProjectRequest {
     security: toSecurityRequest(form.controls.security),
     model: toDomainModel(form.controls.model),
   };
+}
+
+/**
+ * Petición para `POST /api/v1/projects/plan`: la del borrador sin lo que
+ * todavía no aplica. Sin base de desarrollo no van los diagramas que usan
+ * tipos SQL, y sin entidades no va la colección Postman.
+ * @param form formulario del asistente
+ * @returns petición lista para enviar
+ */
+export function toPlanRequest(form: ProjectForm): ProjectRequest {
+  const request = toProjectRequest(form);
+  const hasDatabase = request.database !== null;
+  const diagrams = (request.options.diagrams ?? []).filter((kind) =>
+    hasDatabase || !DIAGRAM_KINDS.find((option) => option.value === kind)?.requiresDatabase,
+  );
+  const postman = request.options.postman ?? POSTMAN_DISABLED;
+  return {
+    ...request,
+    options: {
+      ...request.options,
+      diagrams,
+      postman: { ...postman, enabled: postman.enabled && request.model.entities.length > 0 },
+    },
+  };
+}
+
+/**
+ * Lo que Docker o Podman agregan solos; misma regla que
+ * `ProjectSpec.usesDockerCompose` y `usesTestcontainers` del backend.
+ * @param form formulario del asistente
+ * @param engines motores registrados
+ * @param groups ids configurados en el servidor, o `null` si aún no llegan
+ * @returns Docker Compose si la base de desarrollo tiene servidor, y
+ *   Testcontainers con el módulo del motor si la base de pruebas tiene
+ *   servidor y módulo
+ */
+export function containerDependencies(
+  form: ProjectForm,
+  engines: readonly DatabaseEngine[],
+  groups: ContainerDependencyGroups | null,
+): ContainerDependencies {
+  if (!groups || form.controls.basics.controls.container.value === 'NONE') {
+    return NO_CONTAINER_DEPENDENCIES;
+  }
+  const engineOf = (connection: ConnectionForm): DatabaseEngine | undefined =>
+    connection.enabled ? engines.find((engine) => engine.id === connection.controls.engineId.value) : undefined;
+  const databases = form.controls.databases.controls;
+  const development = engineOf(databases.database);
+  const test = engineOf(databases.testDatabase);
+  const module = test && !test.embedded ? (test.testcontainersModule ?? null) : null;
+  const groupIds: string[] = [];
+  if (development && !development.embedded) {
+    groupIds.push(groups.dockerComposeGroupId);
+  }
+  if (module) {
+    groupIds.push(groups.testcontainersGroupId);
+  }
+  return { groupIds, testcontainersModule: module };
 }
 
 /**

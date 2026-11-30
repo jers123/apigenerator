@@ -1,0 +1,54 @@
+:host {
+  display: block;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.zoom {
+  min-width: 52px;
+  font: var(--mat-sys-label-medium);
+  text-align: center;
+}
+
+.hint {
+  margin-left: 8px;
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.error {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font: var(--mat-sys-body-small);
+  background: var(--mat-sys-error-container);
+  color: var(--mat-sys-on-error-container);
+}
+
+/* El alto se cambia desde fuera con --diagram-height */
+.viewport {
+  position: relative;
+  height: var(--diagram-height, 480px);
+  overflow: hidden;
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 8px;
+  background: var(--mat-sys-surface-container-lowest);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.viewport.dragging {
+  cursor: grabbing;
+}
+
+.content {
+  display: inline-block;
+  transform-origin: 0 0;
+}

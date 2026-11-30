@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { outputFromObservable, rxResource, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -12,12 +12,15 @@ import { MatTabsModule } from '@angular/material/tabs';
 import { debounceTime, map, startWith, switchMap } from 'rxjs';
 import { AttributeTable } from '../attribute-table/attribute-table';
 import { IncomingRelation, RelationTable } from '../relation-table/relation-table';
+import { DatabaseEngine } from '../../database/database.models';
+import { ModelDiagram } from '../../model/model-diagram/model-diagram';
 import { ModelApi } from '../../model/model-api';
 import { addEntity, addSuperclass, compatibleGenerations, EntityForm, ID_TYPES, ModelForm, parentCandidates, relationsPointingTo, removeEntity, removeSuperclass, SuperclassForm, toDomainModel } from '../../model/model-form';
-import { EntityNames, ID_PLACEMENTS, ModelIssue, ModelValidationResult, RelationMapping, ScalarType } from '../../model/model.models';
+import { DomainModel, EntityNames, ID_PLACEMENTS, ModelIssue, ModelValidationResult, RelationMapping, ScalarType } from '../../model/model.models';
+import { chosenKey, chosenLabel, findChoice, SqlTypeGroup, sqlTypeGroups } from '../../model/sql-type-choices';
 import { problemMessage } from '../../shared/problem-detail';
 
-/** Espera tras el último cambio antes de validar, para no llamar en cada tecla. */
+/** Espera tras el último cambio antes de validar y dibujar, para no llamar en cada tecla. */
 export const VALIDATION_DELAY_MS = 400;
 
 /** Elementos que se eligen en las listas. */
@@ -29,6 +32,12 @@ type ModelFormValue = ReturnType<ModelForm['getRawValue']>;
 /** Sin columnas derivadas. */
 const NO_COLUMNS: Readonly<Record<string, string>> = {};
 
+/** Vista "Editor" del paso. */
+const EDITOR_VIEW = 0;
+
+/** Vista "Diagrama" del paso. */
+const DIAGRAM_VIEW = 1;
+
 /** Pestaña "General" del detalle. */
 const GENERAL_TAB = 0;
 
@@ -37,6 +46,14 @@ const ATTRIBUTES_TAB = 1;
 
 /** Pestaña "Relaciones" del detalle; solo en entidades. */
 const RELATIONS_TAB = 2;
+
+/** Modelo y motor que se validan juntos. */
+interface ValidationParams {
+  /** Modelo tal como está. */
+  readonly model: DomainModel;
+  /** Motor de la base de desarrollo, o `null`. */
+  readonly engineId: string | null;
+}
 
 /** Elemento elegido en las listas. */
 interface Selection {
@@ -116,11 +133,14 @@ function displayName(name: string): string {
 /**
  * Paso "Modelo" del asistente: configuración del id y la auditoría,
  * superclases y entidades. Valida el modelo en el servidor un momento
- * después de cada cambio, muestra los nombres derivados y los problemas, e
- * informa al asistente si se puede avanzar.
+ * después de cada cambio, con el motor de desarrollo si hay, muestra los
+ * nombres derivados y los problemas, e informa al asistente si se puede
+ * avanzar. Con base de desarrollo, el id y los atributos se eligen entre los
+ * tipos SQL del motor. La vista "Diagrama" dibuja el mismo modelo; al pulsar
+ * una tabla, clase o error, vuelve al editor con ese elemento abierto.
  */
 @Component({
-  imports: [ReactiveFormsModule, MatButtonModule, MatButtonToggleModule, MatCheckboxModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, MatSelectModule, MatTabsModule, AttributeTable, RelationTable],
+  imports: [ReactiveFormsModule, MatButtonModule, MatButtonToggleModule, MatCheckboxModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, MatSelectModule, MatTabsModule, AttributeTable, RelationTable, ModelDiagram],
   selector: 'app-model-step',
   styleUrl: './model-step.css',
   templateUrl: './model-step.html',
@@ -132,6 +152,21 @@ export class ModelStep {
 
   /** Nombres de los motores elegidos que no tienen secuencias. */
   readonly enginesWithoutSequences = input<readonly string[]>([]);
+
+  /** Motor de la base de desarrollo, o `null`; sin él, el diagrama físico se deshabilita. */
+  readonly engineId = input<string | null>(null);
+
+  /** Motor de la base de desarrollo con sus tipos SQL, o `null` mientras no hay o no carga. */
+  readonly engine = input<DatabaseEngine | null>(null);
+
+  /** Tipos SQL que se ajustaron al cambiar el motor de desarrollo. */
+  readonly sqlTypeChanges = input<readonly ModelIssue[]>([]);
+
+  /** artifactId del proyecto, para el nombre del SVG descargado. */
+  readonly artifactId = input('');
+
+  /** Avisa que el usuario ya leyó los tipos SQL ajustados. */
+  readonly sqlTypeChangesDismissed = output<void>();
 
   /** Cliente de la API del modelo. */
   private readonly api = inject(ModelApi);
@@ -149,8 +184,8 @@ export class ModelStep {
     ),
   );
 
-  /** Modelo a validar; se emite un momento después del último cambio. */
-  private readonly pendingModel = toSignal(
+  /** Modelo a validar y dibujar; se emite un momento después del último cambio. */
+  protected readonly pendingModel = toSignal(
     toObservable(this.form).pipe(
       switchMap((form) =>
         form.valueChanges.pipe(
@@ -162,10 +197,13 @@ export class ModelStep {
     ),
   );
 
-  /** Validación del modelo en el servidor. */
+  /** Validación del modelo en el servidor, con el motor de desarrollo. */
   protected readonly validation = rxResource({
-    params: () => this.pendingModel(),
-    stream: ({ params }) => this.api.validate(params),
+    params: (): ValidationParams | undefined => {
+      const model = this.pendingModel();
+      return model ? { model, engineId: this.engineId() } : undefined;
+    },
+    stream: ({ params }) => this.api.validate(params.model, params.engineId),
   });
 
   /** Último resultado recibido; se conserva mientras llega el siguiente. */
@@ -200,6 +238,21 @@ export class ModelStep {
 
   /** Ubicación del id actual. */
   protected readonly placement = computed(() => this.state()?.idSettings.placement ?? 'ENTITY');
+
+  /** Tipos SQL del motor que sirven como id, agrupados por tipo Java. */
+  protected readonly idGroups = computed<readonly SqlTypeGroup[]>(() => sqlTypeGroups(this.engine(), true));
+
+  /** Opción que usa el id, para marcarla en la lista. */
+  protected readonly idKey = computed<string | null>(() => {
+    const id = this.state()?.idSettings;
+    return id ? chosenKey(this.engine(), id.type, id.sqlType) : null;
+  });
+
+  /** Texto del selector del id cerrado. */
+  protected readonly idTrigger = computed(() => {
+    const id = this.state()?.idSettings;
+    return id ? chosenLabel(this.engine(), id.type, id.sqlType) : '';
+  });
 
   /** Error de secuencias con los motores elegidos, o `null`. */
   protected readonly sequenceWarning = computed(() => {
@@ -282,6 +335,12 @@ export class ModelStep {
       superclassName: entity.superclassId === null ? null : (names.get(entity.superclassId) ?? null),
     }));
   });
+
+  /** Vista abierta: Editor o Diagrama. */
+  protected readonly view = signal(EDITOR_VIEW);
+
+  /** Vista "Diagrama", para la plantilla. */
+  protected readonly diagramView = DIAGRAM_VIEW;
 
   /** Elemento elegido, o `null`. */
   protected readonly selected = signal<Selection | null>(null);
@@ -423,6 +482,30 @@ export class ModelStep {
   }
 
   /**
+   * Desde el diagrama: vuelve al editor con la entidad o superclase pulsada.
+   * @param elementId id interno de la entidad o superclase
+   */
+  protected showElement(elementId: string): void {
+    const owner = this.owners().get(elementId);
+    if (!owner) {
+      return;
+    }
+    this.pendingDelete.set(null);
+    this.select(owner.kind, owner.id);
+    this.selectedTab.set(GENERAL_TAB);
+    this.view.set(EDITOR_VIEW);
+  }
+
+  /**
+   * Desde el aviso del diagrama: vuelve al editor en el elemento del error.
+   * @param issue error pulsado
+   */
+  protected showIssue(issue: ModelIssue): void {
+    this.goTo(issue);
+    this.view.set(EDITOR_VIEW);
+  }
+
+  /**
    * Indica si un elemento es el elegido.
    * @param kind tipo de elemento
    * @param id id interno
@@ -452,6 +535,23 @@ export class ModelStep {
     if (!compatible.some((option) => option.value === generation.value) && compatible.length > 0) {
       generation.setValue(compatible[0].value);
     }
+  }
+
+  /**
+   * Con base de desarrollo, al elegir el tipo SQL del id: el id toma el
+   * tipo Java de esa fila, guarda la plantilla y pasa a una estrategia
+   * compatible.
+   * @param key clave de la opción elegida
+   */
+  protected chooseIdSqlType(key: string): void {
+    const choice = findChoice(this.idGroups(), key);
+    if (!choice) {
+      return;
+    }
+    const id = this.form().controls.idSettings.controls;
+    id.type.setValue(choice.javaType);
+    id.sqlType.setValue(choice.template);
+    this.chooseIdType(choice.javaType);
   }
 
   /** Agrega una entidad, la elige y abre su pestaña General. */

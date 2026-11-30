@@ -12,7 +12,6 @@ import { coordinatesOf, dependencyForm, DependencyForm } from '../group-editor/g
 import { ArtifactCoordinates, ArtifactVersions, coordinatesKey, sameArtifacts } from '../../version/version.models';
 import { VersionApi } from '../../version/version-api';
 
-
 /** Pausa tras la última tecla antes de consultar versiones, en milisegundos. */
 const LOOKUP_DELAY_MS = 400;
 
@@ -37,7 +36,8 @@ function artifactsOf(rows: FormArray<DependencyForm>): readonly ArtifactCoordina
  * publicadas en Maven Central, tipo, ámbitos y marcas.
  *
  * No guarda nada: edita las filas que recibe. Lo usan los grupos del
- * catálogo y los métodos de seguridad.
+ * catálogo, las dependencias base de seguridad y los métodos de seguridad;
+ * estos últimos pueden quedar sin filas.
  */
 @Component({
   imports: [ReactiveFormsModule, MatButtonModule, MatCheckboxModule, MatFormFieldModule, MatInputModule, MatSelectModule],
@@ -47,8 +47,11 @@ function artifactsOf(rows: FormArray<DependencyForm>): readonly ArtifactCoordina
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class DependencyRows {
-  /** Filas a editar; desde aquí nunca queda vacía. */
+  /** Filas a editar. */
   readonly rows = input.required<FormArray<DependencyForm>>();
+
+  /** Si se puede quitar la última fila; si no, siempre queda al menos una. */
+  readonly allowEmpty = input(false);
 
   /** Cliente de la API de versiones. */
   private readonly versionApi = inject(VersionApi);
@@ -112,6 +115,14 @@ export class DependencyRows {
    */
   protected isLibrary(row: DependencyForm): boolean {
     return row.controls.kind.value === 'LIBRARY';
+  }
+
+  /**
+   * Indica si se puede quitar una fila.
+   * @returns `true` si se permite quedar sin filas o si hay más de una
+   */
+  protected canRemove(): boolean {
+    return this.allowEmpty() || this.rows().length > 1;
   }
 
   /**

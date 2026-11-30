@@ -14,13 +14,16 @@ import java.util.Objects;
  * @param packaging   formato de empaquetado
  * @param reactive    {@code true} si usa la pila reactiva
  * @param serverPort  puerto HTTP de la aplicación generada
+ * @param container   herramienta de contenedores; {@code null} equivale a
+ *                    {@link ContainerRuntime#NONE}
  */
 public record BuildSettings(
         BuildTool buildTool,
         int javaVersion,
         Packaging packaging,
         boolean reactive,
-        int serverPort) {
+        int serverPort,
+        ContainerRuntime container) {
 
     /** Versión mínima de Java que exige Spring Boot 4. */
     public static final int MIN_JAVA_VERSION = 17;
@@ -42,5 +45,21 @@ public record BuildSettings(
                     "javaVersion debe ser " + MIN_JAVA_VERSION + " o superior, pero es " + javaVersion);
         }
         Preconditions.requirePort(serverPort, "serverPort");
+        container = container == null ? ContainerRuntime.NONE : container;
+    }
+
+    /**
+     * Crea las opciones sin contenedores. Mantiene compatibles los usos
+     * anteriores al campo {@code container}.
+     *
+     * @param buildTool   herramienta de build
+     * @param javaVersion versión de Java
+     * @param packaging   formato de empaquetado
+     * @param reactive    si usa la pila reactiva
+     * @param serverPort  puerto HTTP
+     */
+    public BuildSettings(final BuildTool buildTool, final int javaVersion, final Packaging packaging,
+                         final boolean reactive, final int serverPort) {
+        this(buildTool, javaVersion, packaging, reactive, serverPort, ContainerRuntime.NONE);
     }
 }

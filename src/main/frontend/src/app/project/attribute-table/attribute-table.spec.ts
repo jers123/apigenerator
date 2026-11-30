@@ -1,6 +1,7 @@
 import { TestBed } from "@angular/core/testing";
 import { FormArray } from "@angular/forms";
 import { AttributeTable } from "./attribute-table";
+import { DatabaseEngine } from "../../database/database.models";
 import { Attribute, AttributeConstraints, ModelIssue, ScalarType } from "../../model/model.models";
 import { attributeForm, AttributeForm, NO_CONSTRAINTS } from "../../model/model-form";
 
@@ -23,6 +24,21 @@ describe('AttributeTable', () => {
   const nombre = attribute('a-nombre', 'nombre', 'STRING', { ...NO_CONSTRAINTS, maxLength: 120, email: true });
   const total = attribute('a-total', 'total', 'BIG_DECIMAL');
   const hora = attribute('a-hora', 'hora', 'LOCAL_TIME');
+  const foto = attribute('a-foto', 'foto', 'BYTES', { ...NO_CONSTRAINTS, maxLength: 1024 });
+  const espera = attribute('a-espera', 'espera', 'DURATION');
+
+  /** PostgreSQL con tres textos, un entero y un decimal. */
+  const engine: DatabaseEngine = {
+    id: 'postgresql', label: 'PostgreSQL', driverGroupId: 'postgresql-driver', embedded: false, defaultPort: 5432,
+    defaultUsername: 'postgres', jdbcUrlTemplate: '', kind: 'RELATIONAL', supportsSequences: true, exampleUrl: '',
+    sqlTypes: [
+      { template: 'char({length})', javaType: 'STRING', defaultType: false, idCapable: true },
+      { template: 'integer', javaType: 'INTEGER', defaultType: true, idCapable: true },
+      { template: 'numeric({precision},{scale})', javaType: 'BIG_DECIMAL', defaultType: true, idCapable: false },
+      { template: 'text', javaType: 'STRING', defaultType: false, idCapable: false },
+      { template: 'varchar({length})', javaType: 'STRING', defaultType: true, idCapable: true },
+    ],
+  };
 
   async function settle(): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve));
@@ -33,12 +49,14 @@ describe('AttributeTable', () => {
     attributes: readonly Attribute[],
     columns: Readonly<Record<string, string>> = {},
     issues: readonly ModelIssue[] = [],
+    withEngine: DatabaseEngine | null = null,
   ) {
     const array = new FormArray<AttributeForm>(attributes.map((a) => attributeForm(a)));
     const fixture = TestBed.createComponent(AttributeTable);
     fixture.componentRef.setInput('attributes', array);
     fixture.componentRef.setInput('columns', columns);
     fixture.componentRef.setInput('issues', issues);
+    fixture.componentRef.setInput('engine', withEngine);
     await settle();
     return { fixture, array };
   }
@@ -50,6 +68,13 @@ describe('AttributeTable', () => {
   async function click(element: HTMLElement | null): Promise<void> {
     element!.click();
     await settle();
+  }
+
+  /** Abre un selector y devuelve sus opciones. */
+  async function openSelect(testId: string): Promise<HTMLElement[]> {
+    document.querySelector<HTMLElement>(`[data-testid="${testId}"] .mat-mdc-select-trigger`)!.click();
+    await settle();
+    return [...document.querySelectorAll<HTMLElement>('mat-option')];
   }
 
   it('muestra la columna derivada en gris y el resumen de las restricciones', async () => {
@@ -70,17 +95,79 @@ describe('AttributeTable', () => {
     expect(array.at(1).controls.required.value).toBe(false);
   });
 
+  it('sin base de desarrollo ofrece los tipos Java en orden alfabético', async () => {
+    await render([nombre]);
+
+    const options = (await openSelect('attribute-type-a-nombre')).map((o) => o.textContent?.trim());
+
+    expect(options).toHaveLength(22);
+    expect(options.slice(0, 5)).toEqual(['BigDecimal', 'BigInteger', 'Boolean', 'Byte', 'byte[]']);
+    expect(options.at(-1)).toBe('ZonedDateTime');
+  });
+
   it('al cambiar el tipo quita las restricciones que el nuevo no admite', async () => {
     const { fixture, array } = await render([nombre]);
 
-    document.querySelector<HTMLElement>('[data-testid="attribute-type-a-nombre"] .mat-mdc-select-trigger')!.click();
-    await settle();
-    [...document.querySelectorAll<HTMLElement>('mat-option')].find((o) => o.textContent?.trim() === 'Integer')!.click();
+    (await openSelect('attribute-type-a-nombre')).find((o) => o.textContent?.trim() === 'Integer')!.click();
     await settle();
 
     expect(array.at(0).controls.type.value).toBe('INTEGER');
     expect(array.at(0).controls.constraints.getRawValue()).toEqual({ ...NO_CONSTRAINTS, pattern: '' });
     expect(byTestId(page(fixture), 'attribute-summary-a-nombre')).toBeNull();
+  });
+
+  it('sin base de desarrollo el tipo es Java y no hay selector de tipo SQL', async () => {
+    const { fixture } = await render([nombre]);
+
+    expect(byTestId(page(fixture), 'attribute-type-a-nombre')).not.toBeNull();
+    expect(byTestId(page(fixture), 'attribute-sql-type-a-nombre')).toBeNull();
+  });
+
+  it('con base de desarrollo agrupa los tipos SQL por tipo Java, con el predeterminado primero', async () => {
+    const { fixture } = await render([nombre], {}, [], engine);
+    expect(byTestId(page(fixture), 'attribute-type-a-nombre')).toBeNull();
+    expect(byTestId(page(fixture), 'attribute-sql-type-a-nombre')?.textContent).toContain('varchar({length}) - (String)');
+
+    const options = await openSelect('attribute-sql-type-a-nombre');
+    const groups = [...document.querySelectorAll<HTMLElement>('.mat-mdc-optgroup-label')].map((g) => g.textContent?.trim());
+
+    expect(groups).toEqual(['BigDecimal', 'Integer', 'String']);
+    expect(options.map((o) => o.textContent?.trim())).toEqual([
+      'numeric({precision},{scale}) (predeterminado)',
+      'integer (predeterminado)',
+      'varchar({length}) (predeterminado)',
+      'char({length})',
+      'text',
+    ]);
+  });
+
+  it('elegir un tipo SQL de otro tipo Java cambia el tipo, guarda la plantilla y limpia restricciones', async () => {
+    const { array } = await render([nombre], {}, [], engine);
+
+    (await openSelect('attribute-sql-type-a-nombre')).find((o) => o.textContent?.trim() === 'integer (predeterminado)')!
+      .click();
+    await settle();
+
+    expect(array.at(0).controls.type.value).toBe('INTEGER');
+    expect(array.at(0).controls.sqlType.value).toBe('integer');
+    expect(array.at(0).controls.constraints.getRawValue()).toEqual({ ...NO_CONSTRAINTS, pattern: '' });
+  });
+
+  it('elegir el predeterminado también guarda su plantilla', async () => {
+    const { array } = await render([{ ...nombre, sqlType: 'text' }], {}, [], engine);
+
+    (await openSelect('attribute-sql-type-a-nombre'))
+      .find((o) => o.textContent?.trim() === 'varchar({length}) (predeterminado)')!.click();
+    await settle();
+
+    expect(array.at(0).controls.sqlType.value).toBe('varchar({length})');
+    expect(array.at(0).controls.constraints.controls.maxLength.value).toBe(120);
+  });
+
+  it('un motor sin tipos SQL lo explica', async () => {
+    const { fixture } = await render([nombre], {}, [], { ...engine, sqlTypes: [] });
+
+    expect(byTestId(page(fixture), 'no-sql-types')).not.toBeNull();
   });
 
   it('un texto ofrece longitud, patrón y email, pero no rango', async () => {
@@ -111,10 +198,31 @@ describe('AttributeTable', () => {
     expect(array.at(0).controls.constraints.controls.integerDigits.value).toBe(10);
   });
 
+  it('un byte[] ofrece longitud en bytes, pero no patrón ni email', async () => {
+    const { fixture } = await render([foto]);
+
+    expect(byTestId(page(fixture), 'attribute-summary-a-foto')?.textContent).toContain('máx. 1024 bytes');
+    await click(byTestId(page(fixture), 'attribute-toggle-a-foto'));
+    const panel = byTestId(page(fixture), 'attribute-constraints-a-foto')!;
+
+    expect(byTestId(panel, 'max-length')).not.toBeNull();
+    expect(panel.textContent).toContain('Longitud máxima (bytes)');
+    expect(byTestId(panel, 'pattern')).toBeNull();
+    expect(byTestId(panel, 'email')).toBeNull();
+  });
+
   it('un tipo sin restricciones lo indica', async () => {
     const { fixture } = await render([hora]);
 
     await click(byTestId(page(fixture), 'attribute-toggle-a-hora'));
+
+    expect(byTestId(page(fixture), 'no-constraints')).not.toBeNull();
+  });
+
+  it('una duración tampoco admite restricciones', async () => {
+    const { fixture } = await render([espera]);
+
+    await click(byTestId(page(fixture), 'attribute-toggle-a-espera'));
 
     expect(byTestId(page(fixture), 'no-constraints')).not.toBeNull();
   });

@@ -2,7 +2,6 @@ package org.jers.apigenerator.web.security;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import org.jers.apigenerator.core.security.SecurityMechanism;
 import org.jers.apigenerator.core.security.SecurityRole;
@@ -23,7 +22,8 @@ import java.util.Set;
  * @param requiresIssuer    si necesita un emisor de tokens
  * @param managesUsers      si el proyecto debe guardar usuarios
  * @param conflictsWith     ids de los métodos con los que choca; omitida equivale a ninguno
- * @param dependencies      artefactos que agrega, en orden
+ * @param dependencies      artefactos propios que agrega además de la base,
+ *                          en orden; omitida o vacía equivale a ninguno
  */
 public record SecurityMechanismDefinition(
         @NotBlank String id,
@@ -34,7 +34,7 @@ public record SecurityMechanismDefinition(
         boolean requiresIssuer,
         boolean managesUsers,
         Set<@NotBlank String> conflictsWith,
-        @NotEmpty List<@NotNull @Valid DependencyDefinition> dependencies) {
+        List<@NotNull @Valid DependencyDefinition> dependencies) {
 
     /**
      * Convierte un método del núcleo.
@@ -64,7 +64,7 @@ public record SecurityMechanismDefinition(
      */
     public SecurityMechanism toDomain() {
         return new SecurityMechanism(id, name, description, role,
-                dependencies.stream().map(DependencyDefinition::toDomain).toList(),
+                dependencies == null ? List.of() : dependencies.stream().map(DependencyDefinition::toDomain).toList(),
                 reactiveSupported, requiresIssuer, managesUsers, conflictsWith);
     }
 }

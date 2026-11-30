@@ -11,7 +11,7 @@ import { map, startWith, switchMap } from 'rxjs';
 import { applyProvider, chooseIssuerType, SecurityForm, setIssuerEnabled } from '../project-form';
 import { IssuerType } from '../project.models';
 import { DependencyDefinition } from '../../catalog/catalog.models';
-import { IdentityProviderDefinition, SecurityMechanismDefinition, SecurityRole } from '../../security/security.models';
+import { ChosenSecurityMechanism, IdentityProviderDefinition, SecurityMechanismDefinition, SecurityRole } from '../../security/security.models';
 import { SecurityApi } from '../../security/security-api';
 import { problemMessage } from '../../shared/problem-detail';
 
@@ -23,11 +23,16 @@ const PLACEHOLDER = /\{([A-Za-z][A-Za-z0-9]*)\}/g;
 
 /** Librerías de seguridad que el paso informa al asistente. */
 export interface SecurityDependencies {
-  /** Artefactos de los métodos elegidos, sin repetir. */
-  readonly chosen: readonly DependencyDefinition[];
-  /** Coordenadas `groupId:artifactId` de todas las librerías del catálogo de seguridad. */
+  /** Dependencias base, que entran si se elige algún método. */
+  readonly base: readonly DependencyDefinition[];
+  /** Métodos elegidos con sus dependencias propias, en orden: API, login y complementos. */
+  readonly mechanisms: readonly ChosenSecurityMechanism[];
+  /** Coordenadas `groupId:artifactId` de todas las librerías de seguridad: base y métodos. */
   readonly artifacts: readonly string[];
 }
+
+/** Sin seguridad: nada elegido y catálogo aún sin cargar. */
+export const NO_SECURITY_DEPENDENCIES: SecurityDependencies = { base: [], mechanisms: [], artifacts: [] };
 
 /**
  * Coordenadas de un artefacto.
@@ -39,15 +44,27 @@ function coordinatesOf(dependency: DependencyDefinition): string {
 }
 
 /**
+ * Texto que resume unas dependencias, para compararlas.
+ * @param dependencies artefactos
+ * @returns sus coordenadas en orden
+ */
+function keyOf(dependencies: readonly DependencyDefinition[]): string {
+  return dependencies.map(coordinatesOf).join('|');
+}
+
+/**
  * Compara dos resultados, para no avisar al asistente si no cambian.
  * @param a resultado anterior
  * @param b resultado nuevo
- * @returns `true` si tienen los mismos artefactos en el mismo orden
+ * @returns `true` si tienen la misma base, los mismos métodos con las mismas
+ *   dependencias y los mismos artefactos
  */
 function sameDependencies(a: SecurityDependencies, b: SecurityDependencies): boolean {
-  const chosenA = a.chosen.map(coordinatesOf).join('|');
-  const chosenB = b.chosen.map(coordinatesOf).join('|');
-  return chosenA === chosenB && a.artifacts.join('|') === b.artifacts.join('|');
+  const mechanismsOf = (value: SecurityDependencies) =>
+    value.mechanisms.map((mechanism) => `${mechanism.id}=${keyOf(mechanism.dependencies)}`).join(';');
+  return keyOf(a.base) === keyOf(b.base)
+    && mechanismsOf(a) === mechanismsOf(b)
+    && a.artifacts.join('|') === b.artifacts.join('|');
 }
 
 /**
@@ -65,7 +82,9 @@ function conflict(a: SecurityMechanismDefinition, b: SecurityMechanismDefinition
  * complementos y, si algún método lo necesita, el emisor de tokens.
  *
  * Muestra todas las opciones; las que no se pueden elegir quedan
- * deshabilitadas con su motivo. Informa al asistente qué librerías agrega.
+ * deshabilitadas con su motivo. Informa al asistente las dependencias base,
+ * los métodos elegidos con sus dependencias propias y todas las librerías de
+ * seguridad del catálogo.
  */
 @Component({
   imports: [ReactiveFormsModule, MatCheckboxModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, MatRadioModule, MatSelectModule],
@@ -96,9 +115,17 @@ export class SecurityStep {
   /** Proveedores de identidad del catálogo. */
   protected readonly providers = rxResource({ stream: () => this.api.providers() });
 
+  /** Dependencias base del catálogo. */
+  private readonly baseDependencies = rxResource({ stream: () => this.api.base() });
+
   /** Métodos, o vacía mientras carga. */
   private readonly mechanismList = computed<readonly SecurityMechanismDefinition[]>(() =>
     this.mechanisms.hasValue() ? this.mechanisms.value() : [],
+  );
+
+  /** Dependencias base, o vacía mientras carga. */
+  private readonly baseList = computed<readonly DependencyDefinition[]>(() =>
+    this.baseDependencies.hasValue() ? this.baseDependencies.value().dependencies : [],
   );
 
   /** Proveedores, o vacía mientras carga. */
@@ -189,25 +216,26 @@ export class SecurityStep {
 
   /** Mensaje si los catálogos no se pudieron cargar. */
   protected readonly loadError = computed(() => {
-    const error = this.mechanisms.error() ?? this.providers.error();
+    const error = this.mechanisms.error() ?? this.providers.error() ?? this.baseDependencies.error();
     return error ? problemMessage(error) : null;
   });
 
-  /** Librerías de los métodos elegidos y de todo el catálogo de seguridad. */
+  /** Base, métodos elegidos con sus dependencias y todas las librerías de seguridad. */
   private readonly dependencies = computed<SecurityDependencies>(
     () => {
-      const unique = new Map<string, DependencyDefinition>();
-      for (const mechanism of this.chosen()) {
-        for (const dependency of mechanism.dependencies) {
-          if (!unique.has(coordinatesOf(dependency))) {
-            unique.set(coordinatesOf(dependency), dependency);
-          }
-        }
-      }
+      const base = this.baseList();
+      const mechanisms = this.chosen().map((mechanism) => ({
+        id: mechanism.id,
+        name: mechanism.name,
+        dependencies: mechanism.dependencies,
+      }));
       const artifacts = [
-        ...new Set(this.mechanismList().flatMap((mechanism) => mechanism.dependencies.map(coordinatesOf))),
+        ...new Set([
+          ...base.map(coordinatesOf),
+          ...this.mechanismList().flatMap((mechanism) => mechanism.dependencies.map(coordinatesOf)),
+        ]),
       ].sort();
-      return { chosen: [...unique.values()], artifacts };
+      return { base, mechanisms, artifacts };
     },
     { equal: sameDependencies },
   );

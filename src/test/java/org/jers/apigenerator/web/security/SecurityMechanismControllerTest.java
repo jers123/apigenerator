@@ -136,6 +136,19 @@ class SecurityMechanismControllerTest {
     }
 
     @Test
+    @DisplayName("POST de un método sin dependencias propias lo acepta: le basta la base")
+    void mechanismWithoutOwnDependenciesIsAccepted() throws Exception {
+        send(post("/api/v1/security/mechanisms"), """
+                {"id": "csrf", "name": "CSRF", "role": "ADD_ON", "reactiveSupported": true,
+                 "requiresIssuer": false, "managesUsers": false, "dependencies": []}
+                """)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.dependencies").isEmpty());
+
+        assertThat(repository.catalog().findMechanism("csrf").orElseThrow().dependencies()).isEmpty();
+    }
+
+    @Test
     @DisplayName("PUT renombra un método conservando su posición")
     void updateRenamesTheMechanism() throws Exception {
         send(put("/api/v1/security/mechanisms/cors"), mechanismJson("cors", "CORS abierto", "ADD_ON", false, "[]"))

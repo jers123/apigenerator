@@ -1,19 +1,23 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { rxResource } from '@angular/core/rxjs-interop';
-import { ReactiveFormsModule } from '@angular/forms';
-import { MatButtonModule } from '@angular/material/button';
-import { MatCheckboxModule } from '@angular/material/checkbox';
-import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatInputModule } from '@angular/material/input';
-import { MatProgressBarModule } from '@angular/material/progress-bar';
-import { MatSelectModule } from '@angular/material/select';
-import { engineForm, EngineForm, toEngineRequest } from './engine-form';
-import { DATABASE_KINDS, DatabaseEngine } from '../database.models';
-import { DatabaseApi } from '../database-api';
-import { GroupEditor } from '../../catalog/group-editor/group-editor';
-import { DependencyCategory } from '../../catalog/catalog.models';
-import { CatalogApi } from '../../catalog/catalog-api';
-import { problemMessage } from '../../shared/problem-detail';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@angular/core";
+import { rxResource } from "@angular/core/rxjs-interop";
+import { ReactiveFormsModule } from "@angular/forms";
+import { MatButtonModule } from "@angular/material/button";
+import { MatCheckboxModule } from "@angular/material/checkbox";
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatInputModule } from "@angular/material/input";
+import { MatProgressBarModule } from "@angular/material/progress-bar";
+import { MatSelectModule } from "@angular/material/select";
+import { engineForm, EngineForm, replaceSqlTypes, sqlTypesFromColumnTypes, toEngineRequest } from "./engine-form";
+import { DATABASE_KINDS, DatabaseEngine } from "../database.models";
+import { SqlTypeTable } from "../sql-type-table/sql-type-table";
+import { GroupEditor } from "../../catalog/group-editor/group-editor";
+import { DatabaseApi } from "../database-api";
+import { CatalogApi } from "../../catalog/catalog-api";
+import { DependencyCategory } from "../../catalog/catalog.models";
+import { problemMessage } from "../../shared/problem-detail";
+
+/** Página con formato de la tabla de equivalencias entre tipos SQL y Java (`public/docs/tipos-datos-sql-java.md`). */
+const SQL_JAVA_TYPES_DOC = '/docs/tipos-datos-sql-java';
 
 /** Se está creando un motor nuevo. */
 interface CreatingEngine {
@@ -34,10 +38,13 @@ type Editing = CreatingEngine | EditingEngine;
 
 /**
  * Pantalla para administrar los motores de base de datos. Cada motor se
- * edita junto con el grupo del catálogo que aporta su driver.
+ * edita junto con el grupo del catálogo que aporta su driver y con su tabla
+ * de tipos SQL; los tipos ANSI sirven para llenar rápido la tabla de un
+ * motor nuevo.
  */
 @Component({
-  imports: [ReactiveFormsModule, MatButtonModule, MatCheckboxModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, MatSelectModule, GroupEditor],
+  imports: [ReactiveFormsModule, MatButtonModule, MatCheckboxModule, MatFormFieldModule, MatInputModule,
+    MatProgressBarModule, MatSelectModule, GroupEditor, SqlTypeTable],
   selector: 'app-engine-admin',
   styleUrl: '../../shared/admin-layout.css',
   //styleUrl: './engine-admin.css',
@@ -57,11 +64,23 @@ export class EngineAdmin {
   /** Tipos de base que se ofrecen; los no soportados aparecen deshabilitados. */
   protected readonly kinds = DATABASE_KINDS;
 
+  /** Enlace a la tabla de equivalencias entre tipos SQL y Java. */
+  protected readonly typesDocUrl = SQL_JAVA_TYPES_DOC;
+
   /** Ayuda del campo de plantilla; va en código porque las llaves no se pueden escribir en la plantilla HTML. */
   protected readonly templateHint = 'Usa {host}, {port} y {database}';
 
+  /** Ayuda de los tipos SQL; va en código por la misma razón. */
+  protected readonly sqlTypesHint =
+    'Cada fila une un tipo SQL del motor con el tipo Java del atributo. Un tipo Java puede tener varios tipos SQL; '
+    + 'el predeterminado es el que se propone en el modelo. «Id» permite elegirlo para la columna del id. '
+    + 'Puedes usar {length} (longitud máxima), {precision} y {scale} (dígitos del decimal).';
+
   /** Motores cargados desde la API. */
   protected readonly engines = rxResource({ stream: () => this.databaseApi.list() });
+
+  /** Tipos SQL ANSI, para el botón "Cargar tipos ANSI". */
+  protected readonly defaultTypes = rxResource({ stream: () => this.databaseApi.defaultColumnTypes() });
 
   /** Motores para la lista, o vacía mientras carga o si falló. */
   protected readonly engineList = computed<readonly DatabaseEngine[]>(() =>
@@ -106,7 +125,7 @@ export class EngineAdmin {
 
   /** Mensaje de error al cargar datos, o `null`. */
   protected readonly loadError = computed(() => {
-    const error = this.engines.error() ?? this.driverGroup.error();
+    const error = this.engines.error() ?? this.defaultTypes.error() ?? this.driverGroup.error();
     return error ? problemMessage(error) : null;
   });
 
@@ -138,6 +157,17 @@ export class EngineAdmin {
   protected isEditing(id: string): boolean {
     const editing = this.editing();
     return editing?.mode === 'edit' && editing.engine.id === id;
+  }
+
+  /**
+   * Reemplaza la tabla de tipos SQL por los ANSI, uno predeterminado por
+   * tipo Java y en orden alfabético, como punto de partida para ajustarla.
+   * @param form formulario del panel
+   */
+  protected loadAnsi(form: EngineForm): void {
+    if (this.defaultTypes.hasValue()) {
+      replaceSqlTypes(form.controls.sqlTypes, sqlTypesFromColumnTypes(this.defaultTypes.value()));
+    }
   }
 
   /**

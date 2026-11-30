@@ -1,17 +1,22 @@
 package org.jers.apigenerator.web.model;
 
 import org.jers.apigenerator.application.model.ModelService;
+import org.jers.apigenerator.testsupport.InMemoryDatabaseEngineRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -19,8 +24,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(ModelController.class)
-@Import(ModelService.class)
+@Import({ModelService.class, ModelControllerTest.Fakes.class})
 class ModelControllerTest {
+
+	@TestConfiguration
+	static class Fakes {
+		@Bean
+		InMemoryDatabaseEngineRepository databaseEngineRepository() {
+			return new InMemoryDatabaseEngineRepository(InMemoryDatabaseEngineRepository.postgresql());
+		}
+	}
 
 	/** Cliente (nombre) y Pedido (fecha) con Pedido N‑1 Cliente obligatoria, inverso "pedidos". */
 	private static final String CLIENTS_AND_ORDERS = """
@@ -47,11 +60,31 @@ class ModelControllerTest {
                 "attributes": [{"id": "a-nombre", "name": "nombre", "type": {"scalar": "STRING"}}]}]}
             """;
 
+	/** Cliente con "nombre" en un tipo SQL que el PostgreSQL de prueba (ANSI) no tiene. */
+	private static final String WITH_UNKNOWN_SQL_TYPE = """
+            {"entities": [
+               {"id": "e-cliente", "name": "Cliente",
+                "attributes": [{"id": "a-nombre", "name": "nombre", "type": {"scalar": "STRING"},
+                                "sqlType": "citext"}]}]}
+            """;
+
 	@Autowired
 	private MockMvc mockMvc;
 
+	private ResultActions send(final String path, final String body, final String engineId) throws Exception {
+		MockHttpServletRequestBuilder request = post(path).contentType(MediaType.APPLICATION_JSON).content(body);
+		if (engineId != null) {
+			request = request.param("engineId", engineId);
+		}
+		return mockMvc.perform(request);
+	}
+
 	private ResultActions validate(final String body) throws Exception {
-		return mockMvc.perform(post("/api/v1/models/validate").contentType(MediaType.APPLICATION_JSON).content(body));
+		return send("/api/v1/models/validate", body, null);
+	}
+
+	private ResultActions diagrams(final String body, final String engineId) throws Exception {
+		return send("/api/v1/models/diagrams", body, engineId);
 	}
 
 	@Test
@@ -136,11 +169,83 @@ class ModelControllerTest {
 	}
 
 	@Test
+	@DisplayName("Sin motor no se revisan los tipos SQL")
+	void withoutEngineTheSqlTypesAreNotChecked() throws Exception {
+		validate(WITH_UNKNOWN_SQL_TYPE)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.valid").value(true));
+	}
+
+	@Test
+	@DisplayName("Con motor, un tipo SQL que el motor no tiene es un error del atributo")
+	void withEngineAnUnknownSqlTypeIsAnError() throws Exception {
+		send("/api/v1/models/validate", WITH_UNKNOWN_SQL_TYPE, "postgresql")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.valid").value(false))
+				.andExpect(jsonPath("$.issues[?(@.elementId == 'a-nombre')].message",
+						hasItem(containsString("«citext» no existe en PostgreSQL"))));
+	}
+
+	@Test
+	@DisplayName("Validar con un motor que no existe responde 404")
+	void validateWithUnknownEngineIsNotFound() throws Exception {
+		send("/api/v1/models/validate", CLIENTS_AND_ORDERS, "motor-nada")
+				.andExpect(status().isNotFound());
+	}
+
+	@Test
+	@DisplayName("Ajustar a un motor cambia los tipos que no tiene por el predeterminado y avisa")
+	void fitChangesTheMissingSqlTypes() throws Exception {
+		send("/api/v1/models/fit", WITH_UNKNOWN_SQL_TYPE, "postgresql")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.model.entities[0].attributes[0].sqlType").value("varchar({length})"))
+				.andExpect(jsonPath("$.changes[0].severity").value("WARNING"))
+				.andExpect(jsonPath("$.changes[0].elementId").value("a-nombre"));
+	}
+
+	@Test
+	@DisplayName("Ajustar sin motor quita los tipos SQL")
+	void fitWithoutEngineRemovesTheSqlTypes() throws Exception {
+		send("/api/v1/models/fit", WITH_UNKNOWN_SQL_TYPE, null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.model.entities[0].attributes[0].sqlType").value(nullValue()))
+				.andExpect(jsonPath("$.changes").isEmpty());
+	}
+
+	@Test
 	@DisplayName("Informa los grupos que el modelo agrega solos, con los valores de fábrica")
 	void returnsTheModelDependencyGroups() throws Exception {
 		mockMvc.perform(get("/api/v1/models/dependency-groups"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.persistenceGroupId").value("spring-data"))
 				.andExpect(jsonPath("$.validationGroupId").value("validation"));
+	}
+
+	@Test
+	@DisplayName("Con un motor dibuja los dos diagramas, con sus tablas y clases enlazadas al modelo")
+	void drawsBothDiagramsWithTheChosenEngine() throws Exception {
+		diagrams(CLIENTS_AND_ORDERS, "postgresql")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.er.source", containsString("cliente ||..o{ pedido")))
+				.andExpect(jsonPath("$.er.nodes[0].name").value("cliente"))
+				.andExpect(jsonPath("$.er.nodes[0].elementId").value("e-cliente"))
+				.andExpect(jsonPath("$.classes.source", containsString("class Pedido")))
+				.andExpect(jsonPath("$.classes.nodes[1].elementId").value("e-pedido"));
+	}
+
+	@Test
+	@DisplayName("Sin motor solo dibuja el diagrama de clases")
+	void withoutEngineOnlyTheClassDiagram() throws Exception {
+		diagrams(CLIENTS_AND_ORDERS, null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.er").value(nullValue()))
+				.andExpect(jsonPath("$.classes.source", containsString("classDiagram")));
+	}
+
+	@Test
+	@DisplayName("Un motor que no existe responde 404")
+	void unknownEngineIsNotFound() throws Exception {
+		diagrams(CLIENTS_AND_ORDERS, "motor-nada")
+				.andExpect(status().isNotFound());
 	}
 }

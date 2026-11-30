@@ -2,6 +2,9 @@ package org.jers.apigenerator.web.database;
 
 import org.jers.apigenerator.application.database.DatabaseEngineService;
 import org.jers.apigenerator.core.catalog.DependencyGroup;
+import org.jers.apigenerator.core.database.DatabaseEngine;
+import org.jers.apigenerator.core.database.SqlType;
+import org.jers.apigenerator.core.model.ScalarType;
 import org.jers.apigenerator.testsupport.InMemoryDatabaseEngineRepository;
 import org.jers.apigenerator.testsupport.InMemoryDependencyCatalogRepository;
 import org.jers.apigenerator.testsupport.TestCatalogs;
@@ -17,6 +20,10 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -85,6 +92,19 @@ class DatabaseEngineControllerTest {
         return engineJson("mariadb", "MariaDB", MARIADB_URL, "mariadb-driver", "MariaDB Driver", "DATABASE");
     }
 
+    /** PostgreSQL con su grupo "postgresql", como el del repositorio de prueba. */
+    private static String postgresql() {
+        return engineJson("postgresql", "PostgreSQL", POSTGRES_URL, "postgresql", "PostgreSQL Driver", "DATABASE");
+    }
+
+    /**
+     * Agrega propiedades después de "embedded"; la coma que las separa de
+     * "defaultPort" ya está en el cuerpo, así que no deben terminar en coma.
+     */
+    private static String with(final String body, final String properties) {
+        return body.replace("\"embedded\": false", "\"embedded\": false, " + properties);
+    }
+
     private ResultActions send(final MockHttpServletRequestBuilder request, final String body) throws Exception {
         return mockMvc.perform(request.contentType(MediaType.APPLICATION_JSON).content(body));
     }
@@ -94,13 +114,18 @@ class DatabaseEngineControllerTest {
     }
 
     @Test
-    @DisplayName("GET lista los motores con su grupo de driver, su tipo y su URL de ejemplo")
+    @DisplayName("GET lista los motores con su grupo de driver, su tipo, sus tipos SQL y su URL de ejemplo")
     void listsEnginesWithExampleUrl() throws Exception {
         mockMvc.perform(get("/api/v1/databases"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value("postgresql"))
                 .andExpect(jsonPath("$[0].driverGroupId").value("postgresql"))
                 .andExpect(jsonPath("$[0].kind").value("RELATIONAL"))
+                .andExpect(jsonPath("$[0].columnTypes.STRING").value("varchar({length})"))
+                .andExpect(jsonPath("$[0].sqlTypes[0].template").value("varchar({length})"))
+                .andExpect(jsonPath("$[0].sqlTypes[0].javaType").value("STRING"))
+                .andExpect(jsonPath("$[0].sqlTypes[0].defaultType").value(true))
+                .andExpect(jsonPath("$[0].sqlTypes[0].idCapable").value(true))
                 .andExpect(jsonPath("$[0].exampleUrl").value("jdbc:postgresql://localhost:5432/mi_base"));
     }
 
@@ -119,8 +144,7 @@ class DatabaseEngineControllerTest {
     @Test
     @DisplayName("POST guarda el tipo y el soporte de secuencias; sin tipo se asume relacional")
     void createKeepsKindAndSequences() throws Exception {
-        send(post("/api/v1/databases"), mariadb().replace("\"embedded\": false",
-                "\"embedded\": false, \"supportsSequences\": true"))
+        send(post("/api/v1/databases"), with(mariadb(), "\"supportsSequences\": true"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.kind").value("RELATIONAL"))
                 .andExpect(jsonPath("$.supportsSequences").value(true));
@@ -131,8 +155,7 @@ class DatabaseEngineControllerTest {
     @Test
     @DisplayName("POST con un motor de documentos responde 400 porque aún no está soportado")
     void documentEngineIsRejected() throws Exception {
-        send(post("/api/v1/databases"), mariadb().replace("\"embedded\": false",
-                "\"embedded\": false, \"kind\": \"DOCUMENT\""))
+        send(post("/api/v1/databases"), with(mariadb(), "\"kind\": \"DOCUMENT\""))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail", containsString("todavía no están soportados")));
 
@@ -256,5 +279,108 @@ class DatabaseEngineControllerTest {
         send(put("/api/v1/databases/postgresql"), mariadb())
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail", containsString("no se puede cambiar")));
+    }
+
+    @Test
+    @DisplayName("GET default-column-types devuelve los tipos ANSI de todos los tipos de atributo")
+    void defaultColumnTypesAreAnsi() throws Exception {
+        mockMvc.perform(get("/api/v1/databases/default-column-types"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.STRING").value("varchar({length})"))
+                .andExpect(jsonPath("$.BIG_DECIMAL").value("numeric({precision},{scale})"))
+                .andExpect(jsonPath("$.UUID").value("char(36)"));
+    }
+
+    @Test
+    @DisplayName("Las sugerencias de tipos SQL ya no existen")
+    void theSuggestionEndpointsAreGone() throws Exception {
+        mockMvc.perform(get("/api/v1/databases/sql-type-options")).andExpect(status().is4xxClientError());
+        mockMvc.perform(get("/api/v1/databases/column-type-options")).andExpect(status().is4xxClientError());
+    }
+
+    @Test
+    @DisplayName("POST con un tipo por tipo Java los guarda como predeterminados y completa los que faltan con los ANSI")
+    void createKeepsColumnTypes() throws Exception {
+        send(post("/api/v1/databases"), with(mariadb(),
+                "\"columnTypes\": {\"STRING\": \"varchar({length}) character set utf8mb4\", \"BOOLEAN\": \"bit\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.columnTypes.STRING").value("varchar({length}) character set utf8mb4"))
+                .andExpect(jsonPath("$.columnTypes.BOOLEAN").value("bit"))
+                .andExpect(jsonPath("$.columnTypes.UUID").value("char(36)"));
+
+        assertThat(repository.findById("mariadb").orElseThrow().columnTypes())
+                .containsEntry(ScalarType.BOOLEAN, "bit");
+    }
+
+    @Test
+    @DisplayName("POST con un tipo SQL que usa un marcador desconocido responde 400 y no crea nada")
+    void invalidColumnTypeIsRejected() throws Exception {
+        send(post("/api/v1/databases"), with(mariadb(), "\"columnTypes\": {\"STRING\": \"varchar({size})\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail", containsString("{size}")));
+
+        assertThat(repository.findById("mariadb")).isEmpty();
+        assertThat(catalog.catalog().findGroup("mariadb-driver")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("POST con una lista de tipos SQL la guarda tal cual; un tipo Java sin filas muestra el ANSI")
+    void createKeepsTheListOfSqlTypes() throws Exception {
+        send(post("/api/v1/databases"), with(mariadb(), """
+                "sqlTypes": [
+                  {"template": "varchar({length})", "javaType": "STRING", "defaultType": true, "idCapable": true},
+                  {"template": "text", "javaType": "STRING", "defaultType": false, "idCapable": false},
+                  {"template": "int", "javaType": "INTEGER", "defaultType": true, "idCapable": true}]"""))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.sqlTypes.length()").value(3))
+                .andExpect(jsonPath("$.columnTypes.INTEGER").value("int"))
+                .andExpect(jsonPath("$.columnTypes.UUID").value("char(36)"));
+
+        DatabaseEngine saved = repository.findById("mariadb").orElseThrow();
+        assertThat(saved.sqlTypesFor(ScalarType.STRING)).hasSize(2);
+        assertThat(saved.sqlTypesFor(ScalarType.UUID)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("POST con dos predeterminados para un mismo tipo Java responde 400 y no crea nada")
+    void twoDefaultsForOneJavaTypeAreRejected() throws Exception {
+        send(post("/api/v1/databases"), with(mariadb(), """
+                "sqlTypes": [
+                  {"template": "varchar({length})", "javaType": "STRING", "defaultType": true, "idCapable": true},
+                  {"template": "text", "javaType": "STRING", "defaultType": true, "idCapable": false}]"""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail", containsString("más de un tipo SQL predeterminado")));
+
+        assertThat(catalog.catalog().findGroup("mariadb-driver")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("PUT sin tipos SQL conserva los que ya tenía el motor")
+    void updateWithoutColumnTypesKeepsTheCurrentOnes() throws Exception {
+        repository.reset(InMemoryDatabaseEngineRepository.postgresql()
+                .withColumnTypes(Map.of(ScalarType.STRING, "text", ScalarType.UUID, "uuid")));
+
+        send(put("/api/v1/databases/postgresql"), postgresql())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.columnTypes.STRING").value("text"))
+                .andExpect(jsonPath("$.columnTypes.UUID").value("uuid"));
+    }
+
+    @Test
+    @DisplayName("PUT con un tipo por tipo Java cambia los predeterminados y conserva las alternativas")
+    void updateWithColumnTypesKeepsTheAlternatives() throws Exception {
+        DatabaseEngine current = InMemoryDatabaseEngineRepository.postgresql();
+        List<SqlType> types = new ArrayList<>(current.sqlTypes());
+        types.add(SqlType.alternativeOf(ScalarType.STRING, "text"));
+        repository.reset(current.withSqlTypes(types));
+
+        send(put("/api/v1/databases/postgresql"), with(postgresql(), "\"columnTypes\": {\"STRING\": \"char({length})\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.columnTypes.STRING").value("char({length})"));
+
+        DatabaseEngine saved = repository.findById("postgresql").orElseThrow();
+        assertThat(saved.hasSqlType("text", ScalarType.STRING)).isTrue();
+        assertThat(saved.hasSqlType("varchar({length})", ScalarType.STRING)).isTrue();
+        assertThat(saved.sqlTypesFor(ScalarType.STRING)).filteredOn(SqlType::defaultType).hasSize(1);
     }
 }

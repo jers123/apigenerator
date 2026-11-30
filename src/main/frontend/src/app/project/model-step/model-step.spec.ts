@@ -2,8 +2,10 @@ import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
 import { ModelStep, VALIDATION_DELAY_MS } from "./model-step";
+import { DatabaseEngine } from "../../database/database.models";
 import { modelForm, NO_CONSTRAINTS } from "../../model/model-form";
-import { Attribute, DomainModel, EMPTY_DOMAIN_MODEL, Entity, ModelValidationResult } from "../../model/model.models";
+import { Attribute, DomainModel, EMPTY_DOMAIN_MODEL, Entity, ModelDiagrams, ModelIssue, ModelValidationResult } from "../../model/model.models";
+import { MermaidRenderer } from "../../shared/mermaid-renderer";
 
 describe('ModelStep', () => {
   let http: HttpTestingController;
@@ -57,6 +59,19 @@ describe('ModelStep', () => {
     ],
   };
 
+  /** PostgreSQL: dos textos y un entero sirven como id; text y numeric(19,0) no. */
+  const postgresql: DatabaseEngine = {
+    id: 'postgresql', label: 'PostgreSQL', driverGroupId: 'postgresql-driver', embedded: false, defaultPort: 5432,
+    defaultUsername: 'postgres', jdbcUrlTemplate: '', kind: 'RELATIONAL', supportsSequences: true, exampleUrl: '',
+    sqlTypes: [
+      { template: 'bigint', javaType: 'LONG', defaultType: true, idCapable: true },
+      { template: 'char({length})', javaType: 'STRING', defaultType: false, idCapable: true },
+      { template: 'numeric(19,0)', javaType: 'LONG', defaultType: false, idCapable: false },
+      { template: 'text', javaType: 'STRING', defaultType: false, idCapable: false },
+      { template: 'varchar({length})', javaType: 'STRING', defaultType: true, idCapable: true },
+    ],
+  };
+
   const valid: ModelValidationResult = { valid: true, issues: [], entities: [], superclasses: [], relations: [] };
 
   const withNameError: ModelValidationResult = {
@@ -65,8 +80,34 @@ describe('ModelStep', () => {
     issues: [{ severity: 'ERROR', elementId: 'a-nombre', location: 'Cliente › nombre', message: 'Nombre repetido' }],
   };
 
+  const diagrams: ModelDiagrams = {
+    er: { source: 'erDiagram\n', nodes: [{ name: 'cliente', elementId: 'e-cliente' }] },
+    classes: {
+      source: 'classDiagram\n',
+      nodes: [{ name: 'Cliente', elementId: 'e-cliente' }, { name: 'Auditable', elementId: 's-auditable' }],
+    },
+  };
+
+  /** SVG falso con una clase por cada elemento del diagrama de clases. */
+  const fakeSvg = (source: string) => source.startsWith('classDiagram')
+    ? '<svg viewBox="0 0 200 100"><g class="node" id="classId-Cliente-0"></g><g class="node" id="classId-Auditable-1"></g></svg>'
+    : '<svg viewBox="0 0 200 100"><g class="node" id="entity-cliente-0"></g></svg>';
+
+  /** Entradas opcionales del paso. */
+  interface Inputs {
+    readonly engineId?: string | null;
+    readonly engine?: DatabaseEngine | null;
+    readonly sqlTypeChanges?: readonly ModelIssue[];
+  }
+
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: MermaidRenderer, useValue: { render: (source: string) => Promise.resolve(fakeSvg(source)) } },
+      ],
+    });
     http = TestBed.inject(HttpTestingController);
   });
 
@@ -77,24 +118,30 @@ describe('ModelStep', () => {
     TestBed.tick();
   }
 
-  /** Espera la pausa de validación y contesta todas las validaciones pendientes. */
-  async function validated(result: ModelValidationResult = valid): Promise<void> {
+  /**
+   * Espera la pausa de validación y contesta todas las validaciones pendientes.
+   * @returns el motor que pidió cada validación
+   */
+  async function validated(result: ModelValidationResult = valid): Promise<(string | null)[]> {
     await new Promise((resolve) => setTimeout(resolve, VALIDATION_DELAY_MS + 50));
     TestBed.tick();
-    for (const call of http.match('/api/v1/models/validate')) {
-      call.flush(result);
-    }
+    const calls = http.match((request) => request.url === '/api/v1/models/validate');
+    calls.forEach((call) => call.flush(result));
     await settle();
+    return calls.map((call) => call.request.params.get('engineId'));
   }
 
-  async function render(initial?: DomainModel, engines: readonly string[] = [], result = valid) {
+  async function render(initial?: DomainModel, engines: readonly string[] = [], result = valid, inputs: Inputs = {}) {
     const form = modelForm(initial);
     const fixture = TestBed.createComponent(ModelStep);
     fixture.componentRef.setInput('form', form);
     fixture.componentRef.setInput('enginesWithoutSequences', engines);
+    fixture.componentRef.setInput('engineId', inputs.engineId ?? null);
+    fixture.componentRef.setInput('engine', inputs.engine ?? null);
+    fixture.componentRef.setInput('sqlTypeChanges', inputs.sqlTypeChanges ?? []);
     await settle();
-    await validated(result);
-    return { fixture, form };
+    const engineIds = await validated(result);
+    return { fixture, form, engineIds };
   }
 
   const page = (fixture: { nativeElement: unknown }) => fixture.nativeElement as HTMLElement;
@@ -115,11 +162,30 @@ describe('ModelStep', () => {
     await click(page(fixture).querySelector<HTMLElement>(`[data-testid="entity-${id}"] .item-name`));
   }
 
+  /** Abre un selector y devuelve sus opciones. */
+  async function openSelect(testId: string): Promise<HTMLElement[]> {
+    document.querySelector<HTMLElement>(`[data-testid="${testId}"] .mat-mdc-select-trigger`)!.click();
+    await settle();
+    return [...document.querySelectorAll<HTMLElement>('mat-option')];
+  }
+
   async function lastValidity(fixture: { componentInstance: ModelStep }): Promise<boolean | undefined> {
     let last: boolean | undefined;
     fixture.componentInstance.validityChange.subscribe((value) => (last = value));
     await settle();
     return last;
+  }
+
+  /** Abre la pestaña Diagrama y contesta los diagramas; devuelve el motor pedido. */
+  async function showDiagram(fixture: { nativeElement: unknown }): Promise<string | null> {
+    await openTab(fixture, 'Diagrama');
+    await settle();
+    const call = http.expectOne((request) => request.url === '/api/v1/models/diagrams');
+    const engineId = call.request.params.get('engineId');
+    call.flush(diagrams);
+    await settle();
+    await settle();
+    return engineId;
   }
 
   it('sin elementos invita a crear; al agregar una entidad la elige y edita su nombre', async () => {
@@ -136,6 +202,14 @@ describe('ModelStep', () => {
     expect(form.controls.entities.at(0).controls.name.value).toBe('Cliente');
     expect(page(fixture).querySelector('.lists')?.textContent).toContain('Cliente');
     await validated();
+  });
+
+  it('sin base de desarrollo valida sin motor; con ella envía su id', async () => {
+    const without = await render(model);
+    expect(without.engineIds).toEqual([null]);
+
+    const withEngine = await render(model, [], valid, { engineId: 'postgresql', engine: postgresql });
+    expect(withEngine.engineIds).toEqual(['postgresql']);
   });
 
   it('muestra en gris los nombres derivados que calcula el servidor', async () => {
@@ -160,17 +234,67 @@ describe('ModelStep', () => {
     expect(byTestId(fixture, 'entity-sequence')).toBeNull();
   });
 
-  it('al elegir UUID como tipo cambia a una estrategia compatible', async () => {
-    const { form } = await render();
+  it('sin base de desarrollo, al elegir UUID como tipo cambia a una estrategia compatible', async () => {
+    const { fixture, form } = await render();
+    expect(byTestId(fixture, 'id-sql-type')).toBeNull();
 
-    document.querySelector<HTMLElement>('[data-testid="id-type"] .mat-mdc-select-trigger')!.click();
-    await settle();
-    [...document.querySelectorAll<HTMLElement>('mat-option')].find((o) => o.textContent?.trim() === 'UUID')!.click();
+    (await openSelect('id-type')).find((o) => o.textContent?.trim() === 'UUID')!.click();
     await settle();
 
     expect(form.controls.idSettings.controls.type.value).toBe('UUID');
     expect(form.controls.idSettings.controls.generation.value).toBe('UUID');
+    expect(form.controls.idSettings.controls.sqlType.value).toBeNull();
     await validated();
+  });
+
+  it('con base de desarrollo el id se elige entre los tipos SQL que sirven como id', async () => {
+    const { fixture, form } = await render(undefined, [], valid, { engineId: 'postgresql', engine: postgresql });
+    expect(byTestId(fixture, 'id-type')).toBeNull();
+    expect(byTestId(fixture, 'id-sql-type')?.textContent).toContain('bigint - (Long)');
+
+    const options = await openSelect('id-sql-type');
+    expect(options.map((o) => o.textContent?.trim()))
+      .toEqual(['bigint (predeterminado)', 'varchar({length}) (predeterminado)', 'char({length})']);
+
+    options[2].click();
+    await settle();
+
+    const id = form.controls.idSettings.controls;
+    expect(id.type.value).toBe('STRING');
+    expect(id.sqlType.value).toBe('char({length})');
+    expect(id.generation.value).toBe('UUID');
+    await validated();
+  });
+
+  it('un motor sin tipos SQL para el id lo explica', async () => {
+    const { fixture } = await render(undefined, [], valid,
+      { engineId: 'postgresql', engine: { ...postgresql, sqlTypes: [] } });
+
+    expect(byTestId(fixture, 'no-id-sql-types')).not.toBeNull();
+  });
+
+  it('los atributos usan los tipos SQL del motor de desarrollo', async () => {
+    const { fixture } = await render(model, [], valid, { engineId: 'postgresql', engine: postgresql });
+
+    await selectEntity(fixture, 'e-cliente');
+    await openTab(fixture, 'Atributos (1)');
+
+    expect(byTestId(fixture, 'attribute-sql-type-a-nombre')?.textContent).toContain('varchar({length}) - (String)');
+  });
+
+  it('muestra los tipos SQL que se ajustaron al cambiar el motor y avisa al cerrarlos', async () => {
+    const change: ModelIssue = {
+      severity: 'WARNING', elementId: 'a-nombre', location: 'Cliente › nombre',
+      message: '«text» no existe en Oracle para String: se cambió por «varchar2({length} char)»',
+    };
+    const { fixture } = await render(model, [], valid, { sqlTypeChanges: [change] });
+    let dismissed = false;
+    fixture.componentInstance.sqlTypeChangesDismissed.subscribe(() => (dismissed = true));
+
+    expect(byTestId(fixture, 'sql-type-changes')?.textContent).toContain('Cliente › nombre: «text» no existe en Oracle');
+    await click(byTestId(fixture, 'sql-type-changes-ok'));
+
+    expect(dismissed).toBe(true);
   });
 
   it('con Secuencia y un motor sin secuencias muestra el error nombrando el motor', async () => {
@@ -321,5 +445,36 @@ describe('ModelStep', () => {
     };
     const blocked = await render(withSequences, ['MySQL']);
     expect(await lastValidity(blocked.fixture)).toBe(false);
+  });
+
+  it('la pestaña Diagrama solo pide los diagramas al abrirla, con el motor de desarrollo', async () => {
+    const { fixture } = await render(model, [], valid, { engineId: 'postgresql', engine: postgresql });
+    http.expectNone((request) => request.url === '/api/v1/models/diagrams');
+
+    expect(await showDiagram(fixture)).toBe('postgresql');
+    expect(page(fixture).querySelector('#classId-Cliente-0')).not.toBeNull();
+  });
+
+  it('al pulsar una clase del diagrama vuelve al editor con ella elegida', async () => {
+    const { fixture } = await render(model);
+    await showDiagram(fixture);
+
+    page(fixture).querySelector('#classId-Auditable-1')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await settle();
+
+    expect(byTestId(fixture, 'superclass-s-auditable')?.classList).toContain('selected');
+    expect(byTestId<HTMLInputElement>(fixture, 'superclass-name')!.value).toBe('Auditable');
+  });
+
+  it('cada error del aviso del diagrama lleva a su elemento en el editor', async () => {
+    const { fixture } = await render(model, [], withNameError);
+    await showDiagram(fixture);
+    expect(byTestId(fixture, 'diagram-warning')?.textContent).toContain('Cliente › nombre: Nombre repetido');
+
+    await click(byTestId(fixture, 'diagram-issue-0'));
+    await settle();
+
+    expect(byTestId(fixture, 'entity-e-cliente')?.classList).toContain('selected');
+    expect(byTestId(fixture, 'attribute-name-a-nombre')).not.toBeNull();
   });
 });

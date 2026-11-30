@@ -44,12 +44,23 @@ public class JsonFileStoreFactory {
     /**
      * Crea el almacén de un archivo de la carpeta de datos.
      *
-     * @param fileName nombre del archivo dentro de la carpeta
+     * @param fileName nombre del archivo dentro de la carpeta; puede incluir
+     *                 subcarpetas, por ejemplo {@code projects/x.json}
      * @param type     tipo del contenido
      * @param <T>      tipo del contenido
      * @return almacén del archivo; no lo crea ni lo lee todavía
      */
     public <T> JsonFileStore<T> create(final String fileName, final Class<T> type) {
         return new JsonFileStore<>(mapper, dataDir.resolve(fileName), type);
+    }
+
+    /**
+     * Ruta de un archivo o subcarpeta de la carpeta de datos.
+     *
+     * @param relative ruta relativa a la carpeta de datos
+     * @return la ruta resuelta; no la crea
+     */
+    public Path path(final String relative) {
+        return dataDir.resolve(relative);
     }
 }

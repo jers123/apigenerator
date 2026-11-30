@@ -1,0 +1,13 @@
+<div class="loading">
+  @if (doc.isLoading()) {
+  <mat-progress-bar mode="indeterminate" />
+  }
+</div>
+
+@if (errorMessage(); as message) {
+<p class="error" role="alert" data-testid="doc-error">{{ message }}</p>
+}
+
+@if (html(); as content) {
+<article class="doc-page" [innerHTML]="content" data-testid="doc-content"></article>
+}

@@ -4,6 +4,7 @@ import { TestBed } from "@angular/core/testing";
 import { DatabaseStep } from './database-step';
 import { DatabasesForm, projectForm, toConnectionRequest } from "../project-form";
 import { DatabaseEngine } from "../../database/database.models";
+import { DriverIssues } from "../../database/driver-support";
 
 describe('DatabaseStep', () => {
   let http: HttpTestingController;
@@ -99,5 +100,25 @@ describe('DatabaseStep', () => {
 
     expect(page(fixture).querySelector('[data-testid="database-host"]')).toBeNull();
     expect(toConnectionRequest(form.controls.database)).toMatchObject({ engineId: 'h2', host: null, port: null });
+  });
+
+  it('muestra debajo de cada base el problema de su driver', async () => {
+    const form = projectForm().controls.databases;
+    const fixture = await render(form);
+    toggle(fixture, 'use-database').click();
+    await fixture.whenStable();
+    toggle(fixture, 'use-test-database').click();
+    await fixture.whenStable();
+    expect(page(fixture).querySelector('[data-testid="database-driver-error"]')).toBeNull();
+
+    const issues: DriverIssues = {
+      database: 'El driver de PostgreSQL no tiene la dependencia R2DBC, que necesita un proyecto reactivo.',
+      testDatabase: null,
+    };
+    fixture.componentRef.setInput('driverIssues', issues);
+    await fixture.whenStable();
+
+    expect(page(fixture).querySelector('[data-testid="database-driver-error"]')?.textContent).toContain('R2DBC');
+    expect(page(fixture).querySelector('[data-testid="test-database-driver-error"]')).toBeNull();
   });
 });

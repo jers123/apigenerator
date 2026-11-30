@@ -11,7 +11,8 @@ import java.util.stream.Stream;
 
 /**
  * Valida la seguridad elegida contra el catálogo de métodos y el de
- * proveedores, y la convierte en {@link ResolvedSecurity}.
+ * proveedores, y la convierte en {@link ResolvedSecurity} con las
+ * dependencias base del catálogo.
  *
  * <ul>
  *   <li>Cada id debe existir y ser del tipo del campo en que se eligió.</li>
@@ -58,7 +59,7 @@ public final class SecurityResolver {
      *
      * @param selection seguridad pedida por el usuario
      * @param reactive  si el proyecto es reactivo
-     * @return seguridad resuelta
+     * @return seguridad resuelta, con la base del catálogo
      * @throws DomainValidationException si no se cumple alguna regla; el
      *                                   mensaje nombra los métodos o datos implicados
      */
@@ -82,7 +83,7 @@ public final class SecurityResolver {
             if (issuer != null) {
                 throw new DomainValidationException("Ningún método elegido usa emisor de tokens; quite el emisor");
             }
-            return new ResolvedSecurity(api, login, addOns, null, null, null);
+            return new ResolvedSecurity(api, login, addOns, null, null, null, mechanisms.base());
         }
         if (issuer == null) {
             throw new DomainValidationException("Estos métodos necesitan un emisor de tokens: "
@@ -90,9 +91,11 @@ public final class SecurityResolver {
         }
         if (issuer instanceof TokenIssuer.ExternalProvider external) {
             IdentityProvider provider = provider(external, api, login);
-            return new ResolvedSecurity(api, login, addOns, null, provider, provider.issuerUri(external.values()));
+            return new ResolvedSecurity(api, login, addOns, null, provider, provider.issuerUri(external.values()),
+                    mechanisms.base());
         }
-        return new ResolvedSecurity(api, login, addOns, ownServer(reactive), null, OWN_SERVER_ISSUER);
+        return new ResolvedSecurity(api, login, addOns, ownServer(reactive), null, OWN_SERVER_ISSUER,
+                mechanisms.base());
     }
 
     /**

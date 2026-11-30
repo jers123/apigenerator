@@ -12,6 +12,7 @@
   Sin base de datos de desarrollo, el proyecto guarda los datos solo en la memoria (RAM) mientras se ejecuta: no hay
   que instalar nada, pero se pierden al reiniciar, y no se pueden elegir grupos que necesiten base de datos, como
   Spring Data. Sin base de pruebas, las pruebas de integración usan una base en memoria que se crea al ejecutarlas.
+  Todo proyecto necesita el driver JDBC del motor; uno reactivo, además, el R2DBC.
 </p>
 
 @if (engines.hasValue() && engineList().length === 0) {
@@ -24,7 +25,11 @@
     Base de datos de desarrollo
   </mat-slide-toggle>
   @if (form().controls.useDatabase.value) {
-  <app-connection-fields [connection]="form().controls.database" [engines]="engineList()" testIdPrefix="database" />
+  <app-connection-fields [connection]="form().controls.database" [engines]="engineList()" testIdPrefix="database"
+    [reactive]="reactive()" [supports]="driverSupports()" />
+  @if (driverIssues().database; as message) {
+  <p class="error" role="alert" data-testid="database-driver-error">{{ message }}</p>
+  }
   }
 </section>
 
@@ -39,6 +44,9 @@
   </p>
   @if (form().controls.useTestDatabase.value) {
   <app-connection-fields [connection]="form().controls.testDatabase" [engines]="engineList()"
-    testIdPrefix="test-database" />
+    testIdPrefix="test-database" [reactive]="reactive()" [supports]="driverSupports()" />
+  @if (driverIssues().testDatabase; as message) {
+  <p class="error" role="alert" data-testid="test-database-driver-error">{{ message }}</p>
+  }
   }
 </section>

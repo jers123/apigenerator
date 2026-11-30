@@ -23,6 +23,9 @@ import java.util.stream.Stream;
  * integración. Sin base de desarrollo los datos viven en la RAM del
  * proceso.</p>
  *
+ * <p>Reglas de las opciones: los diagramas que usan tipos SQL necesitan una
+ * base de desarrollo, y la colección Postman necesita al menos una entidad.</p>
+ *
  * @param metadata           identidad del proyecto
  * @param build              opciones de construcción y ejecución
  * @param dependencyGroupIds ids de los grupos elegidos por el usuario
@@ -34,7 +37,7 @@ import java.util.stream.Stream;
  *                           {@code groupId:artifactId}; lo que no figura usa
  *                           la versión del catálogo
  * @param architecture       estilo, reparto en módulos y patrones
- * @param options            Javadoc, pruebas y formato de configuración
+ * @param options            Javadoc, pruebas, configuración, diagramas y Postman
  * @param security           seguridad elegida; {@link SecuritySelection#none()} si no tiene
  * @param model              modelo de dominio; {@code null} equivale a {@link DomainModel#empty()}
  */
@@ -60,9 +63,11 @@ public record ProjectSpec(
      *                                   arquitectura, las opciones, la
      *                                   seguridad o alguna colección es {@code null}
      * @throws DomainValidationException si una clave de versión no es válida,
-     *                                   una versión está en blanco, o la base
+     *                                   una versión está en blanco, la base
      *                                   de pruebas no tiene base de desarrollo
-     *                                   o pruebas que la usen
+     *                                   o pruebas que la usen, un diagrama
+     *                                   necesita una base que no hay o la
+     *                                   colección Postman no tiene entidades
      */
     public ProjectSpec {
         Objects.requireNonNull(metadata, "metadata es obligatorio");
@@ -90,6 +95,16 @@ public record ProjectSpec(
         });
         versionOverrides = Map.copyOf(versionOverrides);
         model = model == null ? DomainModel.empty() : model;
+        if (database == null) {
+            options.diagrams().stream().filter(DiagramKind::requiresDatabase).findFirst().ifPresent(kind -> {
+                throw new DomainValidationException("El diagrama " + kind.label() + " usa los tipos de la base "
+                        + "de desarrollo: elija una base de datos o desmárquelo en Opciones");
+            });
+        }
+        if (options.postman().enabled() && model.entities().isEmpty()) {
+            throw new DomainValidationException("La colección Postman prueba las APIs de las entidades: agregue "
+                    + "al menos una entidad en el paso Modelo o desactive la colección en Opciones");
+        }
     }
 
     /**
@@ -102,7 +117,7 @@ public record ProjectSpec(
      * @param testDatabase       base de pruebas, o {@code null}
      * @param versionOverrides   versiones elegidas por clave {@code groupId:artifactId}
      * @param architecture       estilo, reparto en módulos y patrones
-     * @param options            Javadoc, pruebas y formato de configuración
+     * @param options            opciones de generación
      * @param security           seguridad elegida
      */
     public ProjectSpec(final ProjectMetadata metadata, final BuildSettings build, final Set<String> dependencyGroupIds,
@@ -123,7 +138,7 @@ public record ProjectSpec(
      * @param testDatabase       base de pruebas, o {@code null}
      * @param versionOverrides   versiones elegidas por clave {@code groupId:artifactId}
      * @param architecture       estilo, reparto en módulos y patrones
-     * @param options            Javadoc, pruebas y formato de configuración
+     * @param options            opciones de generación
      */
     public ProjectSpec(final ProjectMetadata metadata, final BuildSettings build, final Set<String> dependencyGroupIds,
                        final DatabaseConnection database, final DatabaseConnection testDatabase,
@@ -164,6 +179,27 @@ public record ProjectSpec(
      */
     public List<DatabaseConnection> databases() {
         return Stream.of(database, testDatabase).filter(Objects::nonNull).toList();
+    }
+
+    /**
+     * Indica si al ejecutar en desarrollo Spring Boot levanta la base con
+     * Docker Compose.
+     *
+     * @return {@code true} con Docker o Podman y una base de desarrollo con servidor
+     */
+    public boolean usesDockerCompose() {
+        return build.container().enabled() && database != null && !database.engine().embedded();
+    }
+
+    /**
+     * Indica si las pruebas de integración levantan la base con Testcontainers.
+     *
+     * @return {@code true} con Docker o Podman y una base de pruebas con
+     *         servidor cuyo motor tiene módulo de Testcontainers
+     */
+    public boolean usesTestcontainers() {
+        return build.container().enabled() && testDatabase != null && !testDatabase.engine().embedded()
+                && testDatabase.engine().testcontainersDependency().isPresent();
     }
 
     /**

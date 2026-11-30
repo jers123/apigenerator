@@ -30,4 +30,22 @@ class BuildSettingsTest {
                 .isThrownBy(() -> new BuildSettings(BuildTool.MAVEN, 25, Packaging.JAR, false, port))
                 .withMessageContaining("serverPort");
     }
+
+    @Test
+    void theShortConstructorUsesNoContainers() {
+        assertThat(new BuildSettings(BuildTool.MAVEN, 25, Packaging.JAR, false, 8080).container())
+                .isEqualTo(ContainerRuntime.NONE);
+    }
+
+    @Test
+    void aMissingContainerMeansNone() {
+        assertThat(new BuildSettings(BuildTool.MAVEN, 25, Packaging.JAR, false, 8080, null).container())
+                .isEqualTo(ContainerRuntime.NONE);
+    }
+
+    @Test
+    void theChosenContainerIsKept() {
+        assertThat(new BuildSettings(BuildTool.MAVEN, 25, Packaging.JAR, false, 8080, ContainerRuntime.PODMAN)
+                .container()).isEqualTo(ContainerRuntime.PODMAN);
+    }
 }

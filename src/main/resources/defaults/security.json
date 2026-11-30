@@ -1,4 +1,9 @@
 {
+  "schemaVersion": 2,
+  "base": [
+    { "name": "Spring Security", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security", "kind": "LIBRARY", "mavenScope": "COMPILE", "gradleScope": "IMPLEMENTATION", "includedByDefault": true },
+    { "name": "Spring Security Test", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security-test", "kind": "LIBRARY", "mavenScope": "TEST", "gradleScope": "TEST_IMPLEMENTATION", "includedByDefault": true }
+  ],
   "mechanisms": [
     {
       "id": "http-basic",
@@ -9,10 +14,7 @@
       "requiresIssuer": false,
       "managesUsers": true,
       "conflictsWith": [],
-      "dependencies": [
-        { "name": "Spring Security", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security", "kind": "LIBRARY", "mavenScope": "COMPILE", "gradleScope": "IMPLEMENTATION", "includedByDefault": true },
-        { "name": "Spring Security Test", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security-test", "kind": "LIBRARY", "mavenScope": "TEST", "gradleScope": "TEST_IMPLEMENTATION", "includedByDefault": true }
-      ]
+      "dependencies": []
     },
     {
       "id": "api-key",
@@ -23,10 +25,7 @@
       "requiresIssuer": false,
       "managesUsers": false,
       "conflictsWith": [],
-      "dependencies": [
-        { "name": "Spring Security", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security", "kind": "LIBRARY", "mavenScope": "COMPILE", "gradleScope": "IMPLEMENTATION", "includedByDefault": true },
-        { "name": "Spring Security Test", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security-test", "kind": "LIBRARY", "mavenScope": "TEST", "gradleScope": "TEST_IMPLEMENTATION", "includedByDefault": true }
-      ]
+      "dependencies": []
     },
     {
       "id": "jwt",
@@ -38,8 +37,7 @@
       "managesUsers": true,
       "conflictsWith": [],
       "dependencies": [
-        { "name": "Spring Security OAuth2 Resource Server", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security-oauth2-resource-server", "kind": "LIBRARY", "mavenScope": "COMPILE", "gradleScope": "IMPLEMENTATION", "includedByDefault": true },
-        { "name": "Spring Security Test", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security-test", "kind": "LIBRARY", "mavenScope": "TEST", "gradleScope": "TEST_IMPLEMENTATION", "includedByDefault": true }
+        { "name": "Spring Security OAuth2 Resource Server", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security-oauth2-resource-server", "kind": "LIBRARY", "mavenScope": "COMPILE", "gradleScope": "IMPLEMENTATION", "includedByDefault": true }
       ]
     },
     {
@@ -52,8 +50,7 @@
       "managesUsers": false,
       "conflictsWith": [],
       "dependencies": [
-        { "name": "Spring Security OAuth2 Resource Server", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security-oauth2-resource-server", "kind": "LIBRARY", "mavenScope": "COMPILE", "gradleScope": "IMPLEMENTATION", "includedByDefault": true },
-        { "name": "Spring Security Test", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security-test", "kind": "LIBRARY", "mavenScope": "TEST", "gradleScope": "TEST_IMPLEMENTATION", "includedByDefault": true }
+        { "name": "Spring Security OAuth2 Resource Server", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security-oauth2-resource-server", "kind": "LIBRARY", "mavenScope": "COMPILE", "gradleScope": "IMPLEMENTATION", "includedByDefault": true }
       ]
     },
     {
@@ -65,10 +62,7 @@
       "requiresIssuer": false,
       "managesUsers": true,
       "conflictsWith": [],
-      "dependencies": [
-        { "name": "Spring Security", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security", "kind": "LIBRARY", "mavenScope": "COMPILE", "gradleScope": "IMPLEMENTATION", "includedByDefault": true },
-        { "name": "Spring Security Test", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security-test", "kind": "LIBRARY", "mavenScope": "TEST", "gradleScope": "TEST_IMPLEMENTATION", "includedByDefault": true }
-      ]
+      "dependencies": []
     },
     {
       "id": "oidc-login",
@@ -80,8 +74,7 @@
       "managesUsers": false,
       "conflictsWith": [],
       "dependencies": [
-        { "name": "Spring Security OAuth2 Client", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security-oauth2-client", "kind": "LIBRARY", "mavenScope": "COMPILE", "gradleScope": "IMPLEMENTATION", "includedByDefault": true },
-        { "name": "Spring Security Test", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security-test", "kind": "LIBRARY", "mavenScope": "TEST", "gradleScope": "TEST_IMPLEMENTATION", "includedByDefault": true }
+        { "name": "Spring Security OAuth2 Client", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security-oauth2-client", "kind": "LIBRARY", "mavenScope": "COMPILE", "gradleScope": "IMPLEMENTATION", "includedByDefault": true }
       ]
     },
     {
@@ -93,9 +86,7 @@
       "requiresIssuer": false,
       "managesUsers": false,
       "conflictsWith": [],
-      "dependencies": [
-        { "name": "Spring Security", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security", "kind": "LIBRARY", "mavenScope": "COMPILE", "gradleScope": "IMPLEMENTATION", "includedByDefault": true }
-      ]
+      "dependencies": []
     },
     {
       "id": "cors",
@@ -106,9 +97,7 @@
       "requiresIssuer": false,
       "managesUsers": false,
       "conflictsWith": [],
-      "dependencies": [
-        { "name": "Spring Security", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security", "kind": "LIBRARY", "mavenScope": "COMPILE", "gradleScope": "IMPLEMENTATION", "includedByDefault": true }
-      ]
+      "dependencies": []
     },
     {
       "id": "authorization-server",
@@ -120,8 +109,7 @@
       "managesUsers": true,
       "conflictsWith": [],
       "dependencies": [
-        { "name": "Spring Authorization Server", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security-oauth2-authorization-server", "kind": "LIBRARY", "mavenScope": "COMPILE", "gradleScope": "IMPLEMENTATION", "includedByDefault": true },
-        { "name": "Spring Security Test", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security-test", "kind": "LIBRARY", "mavenScope": "TEST", "gradleScope": "TEST_IMPLEMENTATION", "includedByDefault": true }
+        { "name": "Spring Authorization Server", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security-oauth2-authorization-server", "kind": "LIBRARY", "mavenScope": "COMPILE", "gradleScope": "IMPLEMENTATION", "includedByDefault": true }
       ]
     }
   ]

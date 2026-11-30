@@ -9,12 +9,12 @@ describe('MechanismAdmin', () => {
 
   const httpBasic: SecurityMechanismDefinition = {
     id: 'http-basic', name: 'HTTP Basic', description: 'Usuario y contraseña', role: 'API_AUTHENTICATION',
-    reactiveSupported: true, requiresIssuer: false, managesUsers: true, conflictsWith: [],
-    dependencies: [{ name: 'Spring Security', groupId: 'org.springframework.boot', artifactId: 'spring-boot-starter-security',
-      version: null, kind: 'LIBRARY', mavenScope: 'COMPILE', gradleScope: 'IMPLEMENTATION', includedByDefault: true, reactive: false }],
+    reactiveSupported: true, requiresIssuer: false, managesUsers: true, conflictsWith: [], dependencies: [],
   };
   const formLogin: SecurityMechanismDefinition = {
     ...httpBasic, id: 'form-login', name: 'Formulario', role: 'BROWSER_LOGIN', conflictsWith: ['http-basic'],
+    dependencies: [{ name: 'Thymeleaf Extras', groupId: 'org.thymeleaf.extras', artifactId: 'thymeleaf-extras-springsecurity6',
+      version: null, kind: 'LIBRARY', mavenScope: 'COMPILE', gradleScope: 'IMPLEMENTATION', includedByDefault: true, reactive: false }],
   };
   const url = '/api/v1/security/mechanisms';
 
@@ -40,6 +40,12 @@ describe('MechanismAdmin', () => {
     for (const call of http.match('/api/v1/versions')) {
       call.flush({ artifacts: [] });
     }
+  }
+
+  function type(fixture: { nativeElement: unknown }, testId: string, value: string): void {
+    const input = page(fixture).querySelector<HTMLInputElement>(`[data-testid="${testId}"]`)!;
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
   }
 
   async function render() {
@@ -81,6 +87,44 @@ describe('MechanismAdmin', () => {
     await settle();
 
     expect(page(fixture).querySelector('[data-testid="notice"]')?.textContent).toContain('guardado');
+  });
+
+  it('un método sin dependencias propias se guarda y explica que le basta la base', async () => {
+    const fixture = await render();
+    await open(fixture, 'http-basic');
+
+    expect(page(fixture).querySelector('[data-testid="no-dependencies"]')).not.toBeNull();
+    expect(page(fixture).querySelector('[data-testid="own-dependencies-hint"]')?.textContent)
+      .toContain('Dependencias base');
+
+    click(fixture, 'save');
+    await settle(1);
+    const call = http.expectOne(`${url}/http-basic`);
+    expect(call.request.body.dependencies).toEqual([]);
+    call.flush(httpBasic);
+    await settle();
+    http.expectOne(url).flush([httpBasic, formLogin]);
+    await settle();
+  });
+
+  it('crea un método nuevo sin dependencias propias', async () => {
+    const fixture = await render();
+    click(fixture, 'new-mechanism');
+    await settle();
+    type(fixture, 'mechanism-id', 'csrf');
+    type(fixture, 'mechanism-name', 'CSRF');
+    await settle();
+
+    click(fixture, 'save');
+    await settle(1);
+
+    const call = http.expectOne(url);
+    expect(call.request.method).toBe('POST');
+    expect(call.request.body).toMatchObject({ id: 'csrf', name: 'CSRF', dependencies: [] });
+    call.flush({ ...httpBasic, id: 'csrf', name: 'CSRF' }, { status: 201, statusText: 'Created' });
+    await settle();
+    http.expectOne(url).flush([httpBasic, formLogin]);
+    await settle();
   });
 
   it('el método no se ofrece como choque consigo mismo', async () => {

@@ -1,7 +1,9 @@
-import { applyEngine, applyProvider, basePackageOf, chooseIssuerType, enginesWithoutSequences, jdbcUrlPreview, modelDependencyGroupIds, projectForm, setConnectionEnabled, setIssuerEnabled, toArchitectureRequest, toBuildRequest, toConnectionRequest, toMetadataRequest, toProjectRequest, toSecurityRequest } from './project-form';
+import { applyEngine, applyProvider, basePackageOf, chooseIssuerType, completeRequest, containerDependencies, enginesWithoutSequences, jdbcUrlPreview, modelDependencyGroupIds, NO_CONTAINER_DEPENDENCIES, projectForm, setConnectionEnabled, setIssuerEnabled, toArchitectureRequest, toBuildRequest, toConnectionRequest, toMetadataRequest, toPlanRequest, toProjectRequest, toSecurityRequest } from './project-form';
+import { ContainerDependencyGroups } from './project.models';
 import { DatabaseEngine } from '../database/database.models';
 import { Attribute, DomainModel, EMPTY_DOMAIN_MODEL, Entity, ModelDependencyGroups } from '../model/model.models';
 import { addEntity, NO_CONSTRAINTS } from '../model/model-form';
+import { IdentityProviderDefinition } from '../security/security.models';
 
 describe('project-form', () => {
   it('empieza con valores válidos y su paquete base', () => {
@@ -9,6 +11,7 @@ describe('project-form', () => {
 
     expect(form.valid).toBe(true);
     expect(basePackageOf(form.controls.basics)).toBe('com.example.demo');
+    expect(form.controls.dependencies.controls.fromDraft.value).toBe(false);
   });
 
   it('el paquete base quita los guiones del artifactId, como el backend', () => {
@@ -48,14 +51,14 @@ describe('project-form', () => {
 
   it('convierte los pasos en las partes de la petición', () => {
     const form = projectForm();
-    form.controls.basics.patchValue({ name: '  API  ', description: ' Gestión ' });
+    form.controls.basics.patchValue({ name: '  API  ', description: ' Gestión ', container: 'PODMAN' });
     form.controls.architecture.patchValue({ style: 'HEXAGONAL', layout: 'MULTI_MODULE', patterns: ['CQRS'] });
 
     expect(toMetadataRequest(form.controls.basics)).toEqual({
       groupId: 'com.example', artifactId: 'demo', name: 'API', description: 'Gestión',
     });
     expect(toBuildRequest(form.controls.basics)).toEqual({
-      buildTool: 'MAVEN', javaVersion: 25, packaging: 'JAR', reactive: false, serverPort: 8080,
+      buildTool: 'MAVEN', javaVersion: 25, packaging: 'JAR', reactive: false, serverPort: 8080, container: 'PODMAN',
     });
     expect(toArchitectureRequest(form.controls.architecture)).toEqual({
       style: 'HEXAGONAL', layout: 'MULTI_MODULE', patterns: ['CQRS'],
@@ -66,6 +69,7 @@ describe('project-form', () => {
     id: 'postgresql', label: 'PostgreSQL', driverGroupId: 'postgresql-driver', embedded: false, defaultPort: 5432,
     defaultUsername: 'postgres', jdbcUrlTemplate: 'jdbc:postgresql://{host}:{port}/{database}',
     kind: 'RELATIONAL', supportsSequences: true, exampleUrl: 'jdbc:postgresql://localhost:5432/mi_base',
+    testcontainersModule: 'org.testcontainers:testcontainers-postgresql',
   };
   const h2: DatabaseEngine = {
     id: 'h2', label: 'H2', driverGroupId: 'h2-database', embedded: true, defaultPort: null,
@@ -76,6 +80,15 @@ describe('project-form', () => {
     id: 'mysql', label: 'MySQL', driverGroupId: 'mysql-driver', embedded: false, defaultPort: 3306,
     defaultUsername: 'root', jdbcUrlTemplate: 'jdbc:mysql://{host}:{port}/{database}',
     kind: 'RELATIONAL', supportsSequences: false, exampleUrl: 'jdbc:mysql://localhost:3306/mi_base',
+    testcontainersModule: null,
+  };
+  const keycloak: IdentityProviderDefinition = {
+    id: 'keycloak', name: 'Keycloak', description: '', hosting: 'SELF_HOSTED', issuerUriTemplate: '{baseUrl}/realms/{realm}',
+    parameters: [
+      { key: 'baseUrl', label: 'URL', example: '' },
+      { key: 'realm', label: 'Realm', example: '' },
+    ],
+    supportsResourceServer: true, supportsLogin: true, documentationUrl: null,
   };
 
   it('sin bases de datos el paso es válido y no envía conexiones', () => {
@@ -139,9 +152,12 @@ describe('project-form', () => {
   it('arma la petición completa con los valores iniciales', () => {
     expect(toProjectRequest(projectForm())).toEqual({
       metadata: { groupId: 'com.example', artifactId: 'demo', name: 'Demo', description: '' },
-      build: { buildTool: 'MAVEN', javaVersion: 25, packaging: 'JAR', reactive: false, serverPort: 8080 },
+      build: { buildTool: 'MAVEN', javaVersion: 25, packaging: 'JAR', reactive: false, serverPort: 8080, container: 'NONE' },
       architecture: { style: 'LAYERED', layout: 'SINGLE_MODULE', patterns: [] },
-      options: { javadoc: true, unitTests: true, configFormat: 'YAML' },
+      options: {
+        javadoc: true, unitTests: true, configFormat: 'YAML', diagrams: ['ENTITY_RELATIONSHIP', 'CLASS'],
+        postman: { enabled: false, withEnvironment: true, statusChecks: true },
+      },
       dependencyGroupIds: [],
       database: null,
       testDatabase: null,
@@ -172,6 +188,84 @@ describe('project-form', () => {
     expect(request.options.unitTests).toBe(true);
     expect(request.database).toMatchObject({ engineId: 'postgresql' });
     expect(request.testDatabase).toMatchObject({ engineId: 'h2', host: null });
+  });
+
+  describe('petición para el plan', () => {
+    it('sin base de desarrollo quita el entidad‑relación, pero el borrador lo conserva', () => {
+      const form = projectForm();
+
+      expect(toPlanRequest(form).options.diagrams).toEqual(['CLASS']);
+      expect(toProjectRequest(form).options.diagrams).toEqual(['ENTITY_RELATIONSHIP', 'CLASS']);
+    });
+
+    it('con base de desarrollo envía todos los diagramas elegidos', () => {
+      const form = projectForm();
+      const database = form.controls.databases.controls.database;
+      setConnectionEnabled(database, true, undefined);
+      applyEngine(database, postgresql);
+      form.controls.options.controls.diagrams.setValue(['ENTITY_RELATIONSHIP', 'SEQUENCE']);
+
+      expect(toPlanRequest(form).options.diagrams).toEqual(['ENTITY_RELATIONSHIP', 'SEQUENCE']);
+    });
+
+    it('sin entidades apaga la colección Postman; con entidades la envía con sus opciones', () => {
+      const form = projectForm();
+      form.controls.options.controls.postman.setValue({ enabled: true, withEnvironment: false, statusChecks: true });
+
+      expect(toPlanRequest(form).options.postman?.enabled).toBe(false);
+      expect(toProjectRequest(form).options.postman?.enabled).toBe(true);
+
+      addEntity(form.controls.model).controls.name.setValue('Cliente');
+
+      expect(toPlanRequest(form).options.postman).toEqual({ enabled: true, withEnvironment: false, statusChecks: true });
+    });
+  });
+
+  describe('dependencias de los contenedores', () => {
+    const groups: ContainerDependencyGroups = { dockerComposeGroupId: 'docker-compose', testcontainersGroupId: 'testcontainers' };
+
+    /** Proyecto con el contenedor y los motores indicados para desarrollo y pruebas. */
+    function withDatabases(container: 'NONE' | 'DOCKER' | 'PODMAN', development?: DatabaseEngine, test?: DatabaseEngine) {
+      const form = projectForm();
+      form.controls.basics.controls.container.setValue(container);
+      const databases = form.controls.databases.controls;
+      if (development) {
+        setConnectionEnabled(databases.database, true, undefined);
+        applyEngine(databases.database, development);
+      }
+      if (test) {
+        setConnectionEnabled(databases.testDatabase, true, undefined);
+        applyEngine(databases.testDatabase, test);
+      }
+      return form;
+    }
+
+    const engines = [postgresql, h2, mysql];
+
+    it('sin contenedor o sin los ids del servidor no agrega nada', () => {
+      expect(containerDependencies(withDatabases('NONE', postgresql, postgresql), engines, groups))
+        .toEqual(NO_CONTAINER_DEPENDENCIES);
+      expect(containerDependencies(withDatabases('DOCKER', postgresql, postgresql), engines, null))
+        .toEqual(NO_CONTAINER_DEPENDENCIES);
+    });
+
+    it('con bases con servidor y módulo agrega Docker Compose, Testcontainers y el módulo', () => {
+      expect(containerDependencies(withDatabases('DOCKER', postgresql, postgresql), engines, groups)).toEqual({
+        groupIds: ['docker-compose', 'testcontainers'],
+        testcontainersModule: 'org.testcontainers:testcontainers-postgresql',
+      });
+    });
+
+    it('una base de pruebas embebida o sin módulo no usa Testcontainers', () => {
+      expect(containerDependencies(withDatabases('PODMAN', postgresql, h2), engines, groups).groupIds)
+        .toEqual(['docker-compose']);
+      expect(containerDependencies(withDatabases('PODMAN', postgresql, mysql), engines, groups).groupIds)
+        .toEqual(['docker-compose']);
+    });
+
+    it('una base de desarrollo embebida no usa Docker Compose', () => {
+      expect(containerDependencies(withDatabases('DOCKER', h2), engines, groups)).toEqual(NO_CONTAINER_DEPENDENCIES);
+    });
   });
 
   it('el emisor solo cuenta habilitado; el servidor propio no lleva proveedor', () => {
@@ -279,5 +373,129 @@ describe('project-form', () => {
 
     setConnectionEnabled(databases.controls.database, false, mysql);
     expect(enginesWithoutSequences(databases, engines)).toEqual([]);
+  });
+
+  describe('borradores', () => {
+    /** Formulario con todos los pasos llenos: bases con y sin servidor, proveedor, modelo, dependencias y opciones. */
+    function fullForm() {
+      const form = projectForm();
+      form.controls.basics.patchValue({
+        groupId: 'org.jers', artifactId: 'api-clientes', name: 'API Clientes', description: 'Gestión',
+        buildTool: 'GRADLE', javaVersion: 21, packaging: 'WAR', serverPort: 9090, container: 'DOCKER',
+      });
+      form.controls.architecture.patchValue({ style: 'HEXAGONAL', layout: 'MULTI_MODULE', patterns: ['CQRS'] });
+
+      const databases = form.controls.databases.controls;
+      databases.useDatabase.setValue(true);
+      setConnectionEnabled(databases.database, true, undefined);
+      applyEngine(databases.database, postgresql);
+      databases.database.controls.password.setValue('secreto');
+      databases.useTestDatabase.setValue(true);
+      setConnectionEnabled(databases.testDatabase, true, undefined);
+      applyEngine(databases.testDatabase, h2);
+
+      const security = form.controls.security.controls;
+      security.apiAuthenticationId.setValue('oauth2-resource-server');
+      security.addOnIds.setValue(['cors']);
+      setIssuerEnabled(security.issuer, true);
+      chooseIssuerType(security.issuer, 'PROVIDER');
+      applyProvider(security.issuer, keycloak);
+      security.issuer.controls.values.controls['baseUrl'].setValue('https://kc.example.com');
+      security.issuer.controls.values.controls['realm'].setValue('ventas');
+
+      addEntity(form.controls.model).controls.name.setValue('Cliente');
+      form.controls.dependencies.patchValue({
+        groupIds: ['lombok'], versions: { 'org.projectlombok:lombok': '1.18.42' },
+      });
+      form.controls.options.patchValue({
+        javadoc: false, configFormat: 'PROPERTIES', diagrams: ['SEQUENCE', 'PACKAGE'],
+        postman: { enabled: true, withEnvironment: false, statusChecks: false },
+      });
+      return form;
+    }
+
+    it('un borrador vuelve a armar exactamente la misma petición', () => {
+      const original = toProjectRequest(fullForm());
+
+      expect(toProjectRequest(projectForm(original, [postgresql, h2]))).toEqual(original);
+    });
+
+    it('recupera el driver, el estado de cada conexión y del emisor, y marca que viene de un borrador', () => {
+      const form = projectForm(toProjectRequest(fullForm()), [postgresql, h2]);
+      const databases = form.controls.databases.controls;
+
+      expect(databases.useDatabase.value).toBe(true);
+      expect(databases.database.controls.driverGroupId.value).toBe('postgresql-driver');
+      expect(databases.database.controls.host.enabled).toBe(true);
+      expect(databases.testDatabase.controls.driverGroupId.value).toBe('h2-database');
+      expect(databases.testDatabase.controls.host.disabled).toBe(true);
+      expect(form.controls.security.controls.issuer.controls.values.enabled).toBe(true);
+      expect(form.controls.dependencies.controls.fromDraft.value).toBe(true);
+      expect(form.controls.basics.controls.container.value).toBe('DOCKER');
+      expect(form.valid).toBe(true);
+    });
+
+    it('completa un contenido vacío o que no es objeto con los valores de un proyecto nuevo', () => {
+      const defaults = toProjectRequest(projectForm());
+
+      expect(completeRequest({})).toEqual(defaults);
+      expect(completeRequest(null)).toEqual(defaults);
+      expect(completeRequest('texto')).toEqual(defaults);
+    });
+
+    it('un borrador anterior a X4 recibe sin contenedor, ER y Clases, y Postman apagado', () => {
+      const request = completeRequest({
+        build: { buildTool: 'GRADLE' },
+        options: { javadoc: false, unitTests: true, configFormat: 'YAML' },
+      });
+
+      expect(request.build.container).toBe('NONE');
+      expect(request.options.javadoc).toBe(false);
+      expect(request.options.diagrams).toEqual(['ENTITY_RELATIONSHIP', 'CLASS']);
+      expect(request.options.postman).toEqual({ enabled: false, withEnvironment: true, statusChecks: true });
+    });
+
+    it('conserva los diagramas y la colección guardados, y descarta diagramas desconocidos', () => {
+      const request = completeRequest({
+        options: { diagrams: ['CLASS', 'OTRO', 7], postman: { enabled: true } },
+      });
+
+      expect(request.options.diagrams).toEqual(['CLASS']);
+      expect(request.options.postman).toEqual({ enabled: true, withEnvironment: true, statusChecks: true });
+    });
+
+    it('completa lo que falte sin perder lo que trae, también dentro del modelo', () => {
+      const request = completeRequest({
+        metadata: { artifactId: 'api-x' },
+        database: { engineId: 'postgresql' },
+        security: { apiAuthenticationId: 'http-basic', issuer: { type: 'OWN_SERVER' } },
+        dependencyGroupIds: ['lombok', 7],
+        versions: { 'a:b': '1.0', 'c:d': 2 },
+        model: {
+          entities: [{
+            id: 'e-1', name: 'Cliente',
+            attributes: [{ id: 'a-1', name: 'nombre', type: { scalar: 'INTEGER' }, constraints: { max: 9 } }],
+          }],
+        },
+      });
+
+      expect(request.metadata).toEqual({ groupId: 'com.example', artifactId: 'api-x', name: 'Demo', description: '' });
+      expect(request.database).toEqual({
+        engineId: 'postgresql', host: null, port: null, databaseName: 'app', username: '', password: '',
+      });
+      expect(request.security).toEqual({
+        apiAuthenticationId: 'http-basic', browserLoginId: null, addOnIds: [],
+        issuer: { type: 'OWN_SERVER', providerId: null, values: {} },
+      });
+      expect(request.dependencyGroupIds).toEqual(['lombok']);
+      expect(request.versions).toEqual({ 'a:b': '1.0' });
+      const [entity] = request.model.entities;
+      expect(entity.relations).toEqual([]);
+      expect(entity.superclassId).toBeNull();
+      expect(entity.attributes[0].type).toEqual({ scalar: 'INTEGER', enumId: null });
+      expect(entity.attributes[0].constraints).toEqual({ ...NO_CONSTRAINTS, max: 9 });
+      expect(entity.attributes[0].required).toBe(false);
+      expect(() => projectForm(request)).not.toThrow();
+    });
   });
 });

@@ -9,8 +9,10 @@ class IdGenerationTest {
     @Test
     void identityAndSequenceNeedIntegralIds() {
         assertThat(IdGeneration.IDENTITY.accepts(ScalarType.LONG)).isTrue();
+        assertThat(IdGeneration.IDENTITY.accepts(ScalarType.SHORT)).isTrue();
         assertThat(IdGeneration.IDENTITY.accepts(ScalarType.UUID)).isFalse();
         assertThat(IdGeneration.SEQUENCE.accepts(ScalarType.INTEGER)).isTrue();
+        assertThat(IdGeneration.SEQUENCE.accepts(ScalarType.SHORT)).isTrue();
         assertThat(IdGeneration.SEQUENCE.accepts(ScalarType.STRING)).isFalse();
     }
 
@@ -24,7 +26,15 @@ class IdGenerationTest {
     @Test
     void assignedWorksWithEveryIdType() {
         assertThat(IdGeneration.ASSIGNED.getCompatibleTypes())
-                .containsExactlyInAnyOrder(ScalarType.STRING, ScalarType.INTEGER, ScalarType.LONG, ScalarType.UUID);
+                .containsExactlyInAnyOrder(ScalarType.STRING, ScalarType.INTEGER, ScalarType.LONG, ScalarType.SHORT,
+                        ScalarType.UUID);
+    }
+
+    @Test
+    void typesThatCannotBeIdsAreNotAcceptedByAnyStrategy() {
+        assertThat(IdGeneration.values())
+                .allSatisfy(generation -> assertThat(generation.getCompatibleTypes())
+                        .allSatisfy(type -> assertThat(type.isIdCapable()).isTrue()));
     }
 
     @Test

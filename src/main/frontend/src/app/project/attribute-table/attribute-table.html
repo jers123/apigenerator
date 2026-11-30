@@ -3,7 +3,7 @@
 @if (list.length > 0) {
 <div class="row header" aria-hidden="true">
   <span>Nombre</span>
-  <span>Tipo</span>
+  <span>{{ engine() ? 'Tipo SQL' : 'Tipo' }}</span>
   <span>Oblig.</span>
   <span>Único</span>
   <span>Columna</span>
@@ -21,6 +21,21 @@
         [attr.data-testid]="'attribute-name-' + id" />
     </mat-form-field>
 
+    @if (engine()) {
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-select [value]="keyOf(attribute)" (selectionChange)="chooseSqlType(attribute, $event.value)"
+        placeholder="Elige" aria-label="Tipo SQL" [attr.data-testid]="'attribute-sql-type-' + id">
+        <mat-select-trigger>{{ triggerOf(attribute) }}</mat-select-trigger>
+        @for (group of groups(); track group.javaType) {
+        <mat-optgroup [label]="group.label">
+          @for (choice of group.choices; track choice.key) {
+          <mat-option [value]="choice.key">{{ choice.label }}</mat-option>
+          }
+        </mat-optgroup>
+        }
+      </mat-select>
+    </mat-form-field>
+    } @else {
     <mat-form-field appearance="outline" subscriptSizing="dynamic">
       <mat-select [formControl]="a.type" (selectionChange)="changeType(attribute)" aria-label="Tipo"
         [attr.data-testid]="'attribute-type-' + id">
@@ -29,6 +44,7 @@
         }
       </mat-select>
     </mat-form-field>
+    }
 
     <mat-checkbox [formControl]="a.required" aria-label="Obligatorio"
       [attr.data-testid]="'attribute-required-' + id" />
@@ -57,16 +73,20 @@
   @if (expanded() === id) {
   @let rules = rulesOf(attribute);
   @let c = a.constraints.controls;
+  @let unit = lengthUnit(attribute);
   <div class="constraints" [attr.data-testid]="'attribute-constraints-' + id">
-    @if (rules.text) {
+    @if (rules.length) {
     <mat-form-field appearance="outline" subscriptSizing="dynamic">
-      <mat-label>Longitud mínima</mat-label>
+      <mat-label>Longitud mínima ({{ unit }})</mat-label>
       <input matInput type="number" min="0" [formControl]="c.minLength" data-testid="min-length" />
     </mat-form-field>
     <mat-form-field appearance="outline" subscriptSizing="dynamic">
-      <mat-label>Longitud máxima</mat-label>
+      <mat-label>Longitud máxima ({{ unit }})</mat-label>
       <input matInput type="number" min="1" [formControl]="c.maxLength" data-testid="max-length" />
     </mat-form-field>
+    }
+
+    @if (rules.text) {
     <mat-form-field appearance="outline" subscriptSizing="dynamic" class="wide">
       <mat-label>Patrón (expresión regular)</mat-label>
       <input matInput [formControl]="c.pattern" placeholder="[A-Z]{3}-[0-9]+" data-testid="pattern" />
@@ -120,6 +140,12 @@
 </div>
 } @empty {
 <p class="hint" data-testid="no-attributes">Sin atributos.</p>
+}
+
+@if (engine() && groups().length === 0) {
+<p class="hint" data-testid="no-sql-types">
+  El motor de desarrollo no tiene tipos SQL: agrégalos en Bases de datos para elegir el tipo de cada atributo.
+</p>
 }
 
 <button matButton type="button" (click)="add()" data-testid="add-attribute">+ Atributo</button>

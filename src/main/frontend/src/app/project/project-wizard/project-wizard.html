@@ -1,6 +1,8 @@
+@let project = form();
+
 <mat-stepper linear class="stepper" (selectionChange)="onStepChange($event)">
-  <mat-step [stepControl]="form.controls.basics" label="Proyecto">
-    @let basics = form.controls.basics.controls;
+  <mat-step [stepControl]="project.controls.basics" label="Proyecto">
+    @let basics = project.controls.basics.controls;
 
     <h3 class="title">Identidad</h3>
     <div class="fields">
@@ -61,19 +63,39 @@
         <mat-error>Entre 1 y 65535</mat-error>
       </mat-form-field>
 
-      <mat-slide-toggle [formControl]="basics.reactive">Reactivo (WebFlux / R2DBC)</mat-slide-toggle>
+      <mat-slide-toggle [formControl]="basics.reactive" data-testid="reactive">Reactivo (WebFlux / R2DBC)</mat-slide-toggle>
+
+      <div class="wide">
+        <p class="label">Contenedores</p>
+        <mat-button-toggle-group [formControl]="basics.container" aria-label="Contenedores" data-testid="container">
+          @for (runtime of containerRuntimes; track runtime.value) {
+          <mat-button-toggle [value]="runtime.value" [attr.data-testid]="'container-' + runtime.value">
+            {{ runtime.label }}
+          </mat-button-toggle>
+          }
+        </mat-button-toggle-group>
+        @if (containerFiles(); as files) {
+        <p class="hint" data-testid="container-hint">
+          Se generan {{ files }} con la aplicación y las bases con servidor. Con Docker Compose Support, la base de
+          desarrollo se levanta sola al ejecutar; con Testcontainers, la de pruebas.
+        </p>
+        }
+      </div>
     </div>
+    @for (warning of driverWarnings(); track warning) {
+    <p class="warning" role="alert" data-testid="reactive-driver-warning">{{ warning }}</p>
+    }
 
     <div class="actions">
-      <button matButton="filled" matStepperNext type="button" (click)="form.controls.basics.markAllAsTouched()"
+      <button matButton="filled" matStepperNext type="button" (click)="project.controls.basics.markAllAsTouched()"
         data-testid="next-basics">
         Siguiente
       </button>
     </div>
   </mat-step>
 
-  <mat-step [stepControl]="form.controls.architecture" label="Arquitectura">
-    <app-architecture-step [form]="form.controls.architecture" />
+  <mat-step [stepControl]="project.controls.architecture" label="Arquitectura">
+    <app-architecture-step [form]="project.controls.architecture" />
 
     <div class="actions">
       <button matButton matStepperPrevious type="button">Atrás</button>
@@ -81,27 +103,28 @@
     </div>
   </mat-step>
 
-  <mat-step [stepControl]="form.controls.databases" label="Bases de datos">
-    <app-database-step [form]="form.controls.databases" />
+  <mat-step [completed]="databasesComplete()" label="Bases de datos">
+    <app-database-step [form]="project.controls.databases" [reactive]="reactive()"
+      [driverSupports]="driverSupports()" [driverIssues]="driverIssues()" />
 
     <div class="actions">
       <button matButton matStepperPrevious type="button">Atrás</button>
-      <button matButton="filled" matStepperNext type="button" (click)="form.controls.databases.markAllAsTouched()"
+      <button matButton="filled" matStepperNext type="button" (click)="project.controls.databases.markAllAsTouched()"
         data-testid="next-databases">
         Siguiente
       </button>
     </div>
   </mat-step>
 
-  <mat-step [stepControl]="form.controls.security" label="Seguridad">
-    <app-security-step [form]="form.controls.security"
-      [reactive]="form.controls.basics.controls.reactive.value"
-      [artifactId]="form.controls.basics.controls.artifactId.value"
+  <mat-step [stepControl]="project.controls.security" label="Seguridad">
+    <app-security-step [form]="project.controls.security"
+      [reactive]="project.controls.basics.controls.reactive.value"
+      [artifactId]="project.controls.basics.controls.artifactId.value"
       (dependenciesChange)="securityDependencies.set($event)" />
 
     <div class="actions">
       <button matButton matStepperPrevious type="button">Atrás</button>
-      <button matButton="filled" matStepperNext type="button" (click)="form.controls.security.markAllAsTouched()"
+      <button matButton="filled" matStepperNext type="button" (click)="project.controls.security.markAllAsTouched()"
         data-testid="next-security">
         Siguiente
       </button>
@@ -109,8 +132,10 @@
   </mat-step>
 
   <mat-step label="Modelo" [completed]="modelValid()">
-    <app-model-step [form]="form.controls.model" [enginesWithoutSequences]="enginesWithoutSequences()"
-      (validityChange)="modelValid.set($event)" />
+    <app-model-step [form]="project.controls.model" [enginesWithoutSequences]="enginesWithoutSequences()"
+      [engineId]="developmentEngineId()" [engine]="developmentEngine()" [sqlTypeChanges]="sqlTypeChanges()"
+      [artifactId]="project.controls.basics.controls.artifactId.value"
+      (validityChange)="modelValid.set($event)" (sqlTypeChangesDismissed)="sqlTypeChanges.set([])" />
 
     @if (!modelValid()) {
     <p class="hint" data-testid="model-invalid">Corrige los errores del modelo para continuar.</p>
@@ -122,15 +147,19 @@
     </div>
   </mat-step>
 
-  <mat-step [stepControl]="form.controls.dependencies" label="Dependencias">
-    <app-dependency-step [form]="form.controls.dependencies"
-      [buildTool]="form.controls.basics.controls.buildTool.value"
-      [reactive]="form.controls.basics.controls.reactive.value"
-      [databaseDriver]="driverOf(form.controls.databases.controls.database)"
-      [testDatabaseDriver]="driverOf(form.controls.databases.controls.testDatabase)"
-      [securityDependencies]="securityDependencies().chosen"
+  <mat-step [stepControl]="project.controls.dependencies" label="Dependencias">
+    <app-dependency-step [form]="project.controls.dependencies"
+      [buildTool]="project.controls.basics.controls.buildTool.value"
+      [reactive]="project.controls.basics.controls.reactive.value"
+      [databaseDriver]="driverOf(project.controls.databases.controls.database)"
+      [testDatabaseDriver]="driverOf(project.controls.databases.controls.testDatabase)"
+      [securityBase]="securityDependencies().base"
+      [securityMechanisms]="securityDependencies().mechanisms"
       [securityArtifacts]="securityDependencies().artifacts"
-      [modelGroupIds]="modelGroupIds()" />
+      [modelGroupIds]="modelGroupIds()"
+      [containerGroups]="containerGroupIdsConfig()"
+      [containerGroupIds]="containerDependencies().groupIds"
+      [testcontainersModule]="containerDependencies().testcontainersModule" />
 
     <div class="actions">
       <button matButton matStepperPrevious type="button">Atrás</button>
@@ -138,8 +167,8 @@
     </div>
   </mat-step>
 
-  <mat-step [stepControl]="form.controls.options" label="Opciones">
-    @let options = form.controls.options.controls;
+  <mat-step [stepControl]="project.controls.options" label="Opciones">
+    @let options = project.controls.options.controls;
 
     <div class="options">
       <mat-slide-toggle [formControl]="options.javadoc" data-testid="option-javadoc">
@@ -164,6 +193,48 @@
           <mat-button-toggle value="YAML">application.yml</mat-button-toggle>
           <mat-button-toggle value="PROPERTIES">application.properties</mat-button-toggle>
         </mat-button-toggle-group>
+      </div>
+
+      <div data-testid="option-diagrams">
+        <p class="label">Diagramas UML</p>
+        <p class="hint">Se generan en Mermaid, en <code>docs/diagramas/</code>, al crear el proyecto.</p>
+        <div class="checks">
+          @for (kind of diagramKinds; track kind.value) {
+          <mat-checkbox [checked]="diagramChecked(kind)" [disabled]="diagramLocked(kind)"
+            (change)="toggleDiagram(kind.value, $event.checked)" [attr.data-testid]="'diagram-' + kind.value">
+            {{ kind.label }}
+          </mat-checkbox>
+          }
+        </div>
+        @if (!hasDatabase()) {
+        <p class="hint" data-testid="diagram-er-locked">
+          El entidad‑relación usa los tipos SQL de la base de desarrollo: elige una en «Bases de datos».
+        </p>
+        }
+      </div>
+
+      <div>
+        <mat-slide-toggle [checked]="postmanEnabled()" [disabled]="!hasEntities()"
+          (change)="setPostman($event.checked)" data-testid="option-postman">
+          Generar una colección Postman para probar las APIs
+        </mat-slide-toggle>
+        @if (!hasEntities()) {
+        <p class="hint" data-testid="option-postman-locked">
+          Necesita al menos una entidad en el paso «Modelo»: cada una tendrá su carpeta con el CRUD.
+        </p>
+        } @else if (postmanEnabled()) {
+        @let postman = options.postman.controls;
+        <div class="sub-options" data-testid="postman-options">
+          <mat-button-toggle-group [formControl]="postman.withEnvironment" aria-label="Variables de Postman">
+            <mat-button-toggle [value]="true" data-testid="postman-with-environment">Colección + entorno</mat-button-toggle>
+            <mat-button-toggle [value]="false" data-testid="postman-collection-only">Solo colección</mat-button-toggle>
+          </mat-button-toggle-group>
+          <mat-slide-toggle [formControl]="postman.statusChecks" data-testid="postman-status-checks">
+            Verificar el código de estado de cada respuesta
+          </mat-slide-toggle>
+          <p class="hint">La autenticación de la colección sigue el método elegido en «Seguridad».</p>
+        </div>
+        }
       </div>
     </div>
 

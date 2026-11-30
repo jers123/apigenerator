@@ -1,7 +1,26 @@
 import { GroupDefinition } from "../catalog/catalog.models";
+import { ScalarType } from "../model/model.models";
 
 /** Tipo de base de datos de un motor (espejo de `DatabaseKind`). */
 export type DatabaseKind = 'RELATIONAL' | 'DOCUMENT';
+
+/**
+ * Tipo SQL predeterminado de cada tipo de atributo en un motor, como
+ * plantilla que puede usar `{length}`, `{precision}` y `{scale}`.
+ */
+export type ColumnTypes = Readonly<Record<ScalarType, string>>;
+
+/** Tipo SQL de un motor con su tipo Java (espejo de `SqlType`). */
+export interface SqlType {
+  /** Plantilla; puede usar `{length}`, `{precision}` y `{scale}`. */
+  readonly template: string;
+  /** Tipo Java del atributo que usa esta columna. */
+  readonly javaType: ScalarType;
+  /** Si es el predeterminado de su tipo Java en el motor. */
+  readonly defaultType: boolean;
+  /** Si se puede elegir para la columna del id. */
+  readonly idCapable: boolean;
+}
 
 /** Opción de tipo de base para los formularios. */
 export interface DatabaseKindOption {
@@ -39,6 +58,22 @@ export interface DatabaseEngine {
   readonly kind: DatabaseKind;
   /** Si tiene secuencias, necesarias para la estrategia de id `SEQUENCE`. */
   readonly supportsSequences: boolean;
+  /**
+   * Tipo SQL predeterminado de cada tipo de atributo. El servidor siempre lo
+   * envía; es opcional aquí porque las pantallas que solo usan la conexión
+   * no lo necesitan.
+   */
+  readonly columnTypes?: ColumnTypes;
+  /**
+   * Lista completa de tipos SQL del motor, en orden alfabético. El servidor
+   * siempre la envía; es opcional por la misma razón.
+   */
+  readonly sqlTypes?: readonly SqlType[];
+  /**
+   * Módulo de Testcontainers como `groupId:artifactId`, o `null` si no
+   * tiene. El servidor siempre lo envía; es opcional por la misma razón.
+   */
+  readonly testcontainersModule?: string | null;
   /** URL de ejemplo calculada por el servidor, para revisar la plantilla. */
   readonly exampleUrl: string;
 }
@@ -63,4 +98,11 @@ export interface DatabaseEngineRequest {
   readonly kind: DatabaseKind;
   /** Si tiene secuencias. */
   readonly supportsSequences: boolean;
+  /** Lista completa de tipos SQL; reemplaza la del motor. */
+  readonly sqlTypes: readonly SqlType[];
+  /**
+   * Módulo de Testcontainers; vacío lo quita y `null` (o sin el campo)
+   * conserva el actual al editar.
+   */
+  readonly testcontainersModule?: string | null;
 }

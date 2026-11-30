@@ -32,9 +32,12 @@ describe('ProjectApi', () => {
   it('pide el plan con POST /api/v1/projects/plan sin alterar el cuerpo', () => {
     const request: ProjectRequest = {
       metadata: { groupId: 'org.jers', artifactId: 'api', name: 'API', description: '' },
-      build: { buildTool: 'MAVEN', javaVersion: 25, packaging: 'JAR', reactive: false, serverPort: 8080 },
+      build: { buildTool: 'MAVEN', javaVersion: 25, packaging: 'JAR', reactive: false, serverPort: 8080, container: 'DOCKER' },
       architecture: { style: 'LAYERED', layout: 'SINGLE_MODULE', patterns: [] },
-      options: { javadoc: true, unitTests: true, configFormat: 'YAML' },
+      options: {
+        javadoc: true, unitTests: true, configFormat: 'YAML', diagrams: ['CLASS'],
+        postman: { enabled: false, withEnvironment: true, statusChecks: true },
+      },
       dependencyGroupIds: ['spring-boot'],
       database: null,
       testDatabase: null,
@@ -49,5 +52,14 @@ describe('ProjectApi', () => {
     expect(call.request.method).toBe('POST');
     expect(call.request.body).toEqual(request);
     call.flush({});
+  });
+
+  it('pide los grupos de contenedores con GET /api/v1/projects/container-groups', async () => {
+    const groups = { dockerComposeGroupId: 'docker-compose', testcontainersGroupId: 'testcontainers' };
+    const result = firstValueFrom(api.containerGroups());
+
+    http.expectOne({ method: 'GET', url: '/api/v1/projects/container-groups' }).flush(groups);
+
+    expect(await result).toEqual(groups);
   });
 });

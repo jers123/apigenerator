@@ -1,5 +1,6 @@
 package org.jers.apigenerator.core.security;
 
+import org.jers.apigenerator.core.catalog.Dependency;
 import org.jers.apigenerator.testsupport.TestSecurityCatalogs;
 import org.junit.jupiter.api.Test;
 
@@ -19,7 +20,41 @@ class SecurityCatalogTest {
 
     @Test
     void anEmptyCatalogIsValid() {
-        assertThat(new SecurityCatalog(List.of()).mechanisms()).isEmpty();
+        SecurityCatalog empty = new SecurityCatalog(List.of());
+
+        assertThat(empty.mechanisms()).isEmpty();
+        assertThat(empty.base()).isEmpty();
+    }
+
+    @Test
+    void theBaseCannotRepeatAnArtifact() {
+        Dependency starter = TestSecurityCatalogs.base().getFirst();
+
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> new SecurityCatalog(List.of(starter, starter), List.of()))
+                .withMessageContaining("spring-boot-starter-security");
+    }
+
+    @Test
+    void changingTheBaseKeepsTheMechanismsAndChangingAMechanismKeepsTheBase() {
+        SecurityCatalog catalog = TestSecurityCatalogs.small();
+
+        SecurityCatalog onlyStarter = catalog.withBase(List.of(TestSecurityCatalogs.base().getFirst()));
+        assertThat(onlyStarter.base()).hasSize(1);
+        assertThat(onlyStarter.mechanisms()).isEqualTo(catalog.mechanisms());
+
+        SecurityCatalog withApiKey = catalog
+                .withMechanismAdded(mechanism("api-key", "API Key", SecurityRole.API_AUTHENTICATION, Set.of()));
+        assertThat(withApiKey.base()).isEqualTo(catalog.base());
+        assertThat(withApiKey.withMechanismReplaced(mechanism("cors", "CORS abierto", SecurityRole.ADD_ON, Set.of()))
+                .base()).isEqualTo(catalog.base());
+    }
+
+    @Test
+    void artifactsIncludeTheBaseAndEveryMechanism() {
+        assertThat(TestSecurityCatalogs.small().artifacts()).containsExactlyInAnyOrder(
+                "org.springframework.boot:spring-boot-starter-security",
+                "org.springframework.boot:spring-boot-starter-security-test");
     }
 
     @Test

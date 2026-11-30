@@ -1,0 +1,66 @@
+<div class="header">
+  <h2 class="title">Proyectos guardados</h2>
+  <div class="header-actions">
+    <a matButton="filled" routerLink="/projects/new" data-testid="new-project">Nuevo proyecto</a>
+    <button matButton type="button" (click)="fileInput.click()" [disabled]="busy()" data-testid="import">
+      Importar…
+    </button>
+    <input #fileInput type="file" accept=".json,application/json" hidden (change)="importFile($event)"
+      data-testid="import-input" />
+  </div>
+</div>
+
+@if (loadError(); as message) {
+<p class="error" role="alert" data-testid="load-error">{{ message }}</p>
+}
+@if (actionError(); as message) {
+<p class="error" role="alert" data-testid="action-error">{{ message }}</p>
+}
+@if (notice(); as message) {
+<p class="notice" role="status" data-testid="notice">{{ message }}</p>
+}
+@if (drafts.isLoading() || busy()) {
+<mat-progress-bar mode="indeterminate" />
+}
+
+@if (drafts.hasValue() && rows().length === 0) {
+<p class="hint" data-testid="empty">Aún no hay proyectos guardados. Crea uno nuevo o importa un archivo.</p>
+} @else if (rows().length > 0) {
+<table class="table">
+  <thead>
+    <tr>
+      <th>Nombre</th>
+      <th>Proyecto</th>
+      <th class="number">Entidades</th>
+      <th>Guardado</th>
+      <th class="actions-cell"></th>
+    </tr>
+  </thead>
+  <tbody>
+    @for (row of rows(); track row.id) {
+    <tr [attr.data-testid]="'row-' + row.id">
+      <td><a class="name" [routerLink]="['/projects', row.id]" [attr.data-testid]="'open-' + row.id">{{ row.name }}</a></td>
+      <td><code>{{ coordinates(row) }}</code></td>
+      <td class="number">{{ row.entityCount }}</td>
+      <td>{{ row.updatedAt | date: 'yyyy-MM-dd HH:mm' }}</td>
+      <td class="actions-cell">
+        @if (confirmingDelete() === row.id) {
+        <span class="confirm">¿Borrar?</span>
+        <button matButton type="button" (click)="remove(row)" [disabled]="busy()" data-testid="confirm-delete">
+          Sí, borrar
+        </button>
+        <button matButton type="button" (click)="confirmingDelete.set(null)">No</button>
+        } @else {
+        <button matButton type="button" (click)="duplicate(row)" [disabled]="busy()"
+          [attr.data-testid]="'duplicate-' + row.id">Duplicar</button>
+        <button matButton type="button" (click)="exportDraft(row)" [disabled]="busy()"
+          [attr.data-testid]="'export-' + row.id">Exportar</button>
+        <button matButton type="button" (click)="confirmingDelete.set(row.id)" [disabled]="busy()"
+          [attr.data-testid]="'delete-' + row.id">Borrar</button>
+        }
+      </td>
+    </tr>
+    }
+  </tbody>
+</table>
+}

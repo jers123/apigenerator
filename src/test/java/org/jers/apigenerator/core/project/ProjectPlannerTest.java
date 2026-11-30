@@ -4,6 +4,9 @@ import org.jers.apigenerator.core.catalog.Dependency;
 import org.jers.apigenerator.core.catalog.DependencyCatalog;
 import org.jers.apigenerator.core.catalog.DependencyCategory;
 import org.jers.apigenerator.core.catalog.DependencyGroup;
+import org.jers.apigenerator.core.catalog.DependencyKind;
+import org.jers.apigenerator.core.catalog.GradleScope;
+import org.jers.apigenerator.core.catalog.MavenScope;
 import org.jers.apigenerator.core.database.DatabaseEngine;
 import org.jers.apigenerator.core.database.DatabaseKind;
 import org.jers.apigenerator.core.model.AuditFields;
@@ -16,6 +19,7 @@ import org.jers.apigenerator.core.model.ScalarType;
 import org.jers.apigenerator.core.model.Superclass;
 import org.jers.apigenerator.core.security.SecuritySelection;
 import org.jers.apigenerator.core.security.TokenIssuer;
+import org.jers.apigenerator.core.selection.BuildTool;
 import org.jers.apigenerator.testsupport.TestCatalogs;
 import org.jers.apigenerator.testsupport.TestIdentityProviders;
 import org.jers.apigenerator.testsupport.TestModels;
@@ -37,6 +41,19 @@ class ProjectPlannerTest {
     private static final String LOMBOK = "org.projectlombok:lombok";
     private static final String JPA = "spring-boot-starter-data-jpa";
     private static final String VALIDATION = "spring-boot-starter-validation";
+    private static final String DOCKER_COMPOSE = "spring-boot-docker-compose";
+    private static final String SPRING_TESTCONTAINERS = "spring-boot-testcontainers";
+    private static final String TESTCONTAINERS_JUNIT = "testcontainers-junit-jupiter";
+    private static final String TESTCONTAINERS_POSTGRESQL = "testcontainers-postgresql";
+
+    /** PostgreSQL con módulo de Testcontainers, como el de fábrica. */
+    private static final DatabaseEngine POSTGRESQL_WITH_MODULE = new DatabaseEngine("postgresql", "PostgreSQL",
+            "postgresql-driver", false, 5432, "postgres", "jdbc:postgresql://{host}:{port}/{database}",
+            DatabaseKind.RELATIONAL, false, null, "org.testcontainers:testcontainers-postgresql");
+
+    /** Base embebida que usa el grupo de driver de PostgreSQL, el único del catálogo de pruebas. */
+    private static final DatabaseEngine EMBEDDED = new DatabaseEngine("embebida", "Embebida", "postgresql-driver",
+            true, null, "sa", "jdbc:h2:mem:{database}");
 
     private final ProjectPlanner planner = new ProjectPlanner(TestCatalogs.project(), TestSecurityCatalogs.small(),
             TestIdentityProviders.small());
@@ -55,6 +72,59 @@ class ProjectPlannerTest {
         return new ProjectSpec(ProjectFixtures.metadata(), ProjectFixtures.build(false), Set.of("spring-boot"),
                 database, null, Map.of(), ProjectFixtures.architecture(), ProjectFixtures.options(),
                 SecuritySelection.none(), model);
+    }
+
+    /** Proyecto con PostgreSQL de desarrollo, reactivo o no. */
+    private static ProjectSpec withDatabase(final boolean reactive) {
+        return new ProjectSpec(ProjectFixtures.metadata(), ProjectFixtures.build(reactive), Set.of("spring-boot"),
+                ProjectFixtures.postgres(), null, Map.of(), ProjectFixtures.architecture(), ProjectFixtures.options());
+    }
+
+    /** Proyecto con la herramienta de contenedores y las bases indicadas. */
+    private static ProjectSpec containerized(final ContainerRuntime container, final DatabaseConnection database,
+                                             final DatabaseConnection testDatabase) {
+        return new ProjectSpec(ProjectFixtures.metadata(),
+                new BuildSettings(BuildTool.MAVEN, 25, Packaging.JAR, false, 8080, container), Set.of("spring-boot"),
+                database, testDatabase, Map.of(), ProjectFixtures.architecture(), ProjectFixtures.options());
+    }
+
+    private static DatabaseConnection connection(final DatabaseEngine engine) {
+        return engine.embedded()
+                ? new DatabaseConnection(engine, null, 0, "testdb", "sa", null)
+                : new DatabaseConnection(engine, "localhost", 5432, "clientes", "postgres", "secreto");
+    }
+
+    /** Dependencia de un driver: JDBC si no es reactiva, R2DBC si lo es. */
+    private static Dependency driver(final String artifactId, final boolean reactive) {
+        return new Dependency(artifactId, "org.postgresql", artifactId, null, DependencyKind.LIBRARY,
+                MavenScope.RUNTIME, GradleScope.RUNTIME_ONLY, !reactive, reactive);
+    }
+
+    private static Dependency testLibrary(final String name, final String groupId, final String artifactId) {
+        return new Dependency(name, groupId, artifactId, null, DependencyKind.LIBRARY, MavenScope.TEST,
+                GradleScope.TEST_IMPLEMENTATION, true, false);
+    }
+
+    /** Planificador cuyo grupo de driver de PostgreSQL tiene las dependencias dadas. */
+    private static ProjectPlanner withPostgresDriver(final Dependency... dependencies) {
+        DependencyCatalog catalog = TestCatalogs.project().withGroupReplaced(new DependencyGroup("postgresql-driver",
+                "PostgreSQL Driver", DependencyCategory.DATABASE, List.of(dependencies), false));
+        return new ProjectPlanner(catalog, TestSecurityCatalogs.small(), TestIdentityProviders.small());
+    }
+
+    /** Planificador con los grupos de Docker Compose y Testcontainers en el catálogo. */
+    private static ProjectPlanner withContainerGroups() {
+        DependencyCatalog catalog = TestCatalogs.project()
+                .withGroupAdded(new DependencyGroup("docker-compose", "Docker Compose Support",
+                        DependencyCategory.SPRING, List.of(new Dependency("Docker Compose Support",
+                        "org.springframework.boot", DOCKER_COMPOSE, null, DependencyKind.LIBRARY, MavenScope.RUNTIME,
+                        GradleScope.DEVELOPMENT_ONLY, true, false)), false, true))
+                .withGroupAdded(new DependencyGroup("testcontainers", "Testcontainers", DependencyCategory.OTHER,
+                        List.of(testLibrary("Spring Boot Testcontainers", "org.springframework.boot",
+                                        SPRING_TESTCONTAINERS),
+                                testLibrary("Testcontainers JUnit Jupiter", "org.testcontainers",
+                                        TESTCONTAINERS_JUNIT)), false, true));
+        return new ProjectPlanner(catalog, TestSecurityCatalogs.small(), TestIdentityProviders.small());
     }
 
     private static DatabaseConnection postgresWithSequences() {
@@ -139,6 +209,31 @@ class ProjectPlannerTest {
                 ProjectFixtures.options());
 
         assertThat(artifactIds(planner.plan(spec))).contains("postgresql");
+    }
+
+    @Test
+    void aReactiveProjectNeedsAnR2dbcDriver() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> planner.plan(withDatabase(true)))
+                .withMessageContaining("PostgreSQL")
+                .withMessageContaining("R2DBC")
+                .withMessageContaining("reactivo");
+    }
+
+    @Test
+    void aReactiveProjectWithJdbcAndR2dbcDriversIsAccepted() {
+        ProjectPlan plan = withPostgresDriver(driver("postgresql", false), driver("r2dbc-postgresql", true))
+                .plan(withDatabase(true));
+
+        assertThat(artifactIds(plan)).contains("r2dbc-postgresql");
+    }
+
+    @Test
+    void everyProjectNeedsAJdbcDriver() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> withPostgresDriver(driver("r2dbc-postgresql", true)).plan(withDatabase(false)))
+                .withMessageContaining("la dependencia JDBC")
+                .withMessageNotContaining("reactivo");
     }
 
     @Test
@@ -300,5 +395,65 @@ class ProjectPlannerTest {
                 .isThrownBy(() -> misconfigured.plan(modeled(TestModels.clientsAndOrders(), null)))
                 .withMessageContaining("no-existe")
                 .withMessageContaining("app.model.validation-group");
+    }
+
+    // ── Contenedores ─────────────────────────────────────────────────
+
+    @Test
+    void withAContainerAndServerDatabasesDockerComposeAndTestcontainersEnter() {
+        ProjectSpec spec = containerized(ContainerRuntime.DOCKER, connection(POSTGRESQL_WITH_MODULE),
+                connection(POSTGRESQL_WITH_MODULE));
+        ProjectPlanner containers = withContainerGroups();
+
+        ProjectPlan plan = containers.plan(spec);
+
+        assertThat(containers.groupsRequiredByContainers(spec)).containsExactly("docker-compose", "testcontainers");
+        assertThat(artifactIds(plan))
+                .contains(DOCKER_COMPOSE, SPRING_TESTCONTAINERS, TESTCONTAINERS_JUNIT, TESTCONTAINERS_POSTGRESQL);
+        assertThat(plan.dependencies())
+                .filteredOn(planned -> planned.dependency().artifactId().equals(TESTCONTAINERS_POSTGRESQL))
+                .singleElement()
+                .satisfies(planned -> {
+                    assertThat(planned.managed()).as("la versión la gestiona Spring Boot").isTrue();
+                    assertThat(planned.dependency().mavenScope()).isEqualTo(MavenScope.TEST);
+                });
+    }
+
+    @Test
+    void withoutAContainerNothingIsAdded() {
+        ProjectSpec spec = containerized(ContainerRuntime.NONE, connection(POSTGRESQL_WITH_MODULE),
+                connection(POSTGRESQL_WITH_MODULE));
+
+        assertThat(withContainerGroups().groupsRequiredByContainers(spec)).isEmpty();
+        assertThat(artifactIds(withContainerGroups().plan(spec)))
+                .doesNotContain(DOCKER_COMPOSE, SPRING_TESTCONTAINERS, TESTCONTAINERS_POSTGRESQL);
+    }
+
+    @Test
+    void anEmbeddedTestDatabaseUsesOnlyDockerCompose() {
+        ProjectSpec spec = containerized(ContainerRuntime.PODMAN, connection(POSTGRESQL_WITH_MODULE),
+                connection(EMBEDDED));
+
+        assertThat(artifactIds(withContainerGroups().plan(spec)))
+                .contains(DOCKER_COMPOSE)
+                .doesNotContain(SPRING_TESTCONTAINERS, TESTCONTAINERS_POSTGRESQL);
+    }
+
+    @Test
+    void aTestEngineWithoutModuleUsesOnlyDockerCompose() {
+        ProjectSpec spec = containerized(ContainerRuntime.DOCKER, ProjectFixtures.postgres(),
+                ProjectFixtures.postgres());
+
+        assertThat(withContainerGroups().groupsRequiredByContainers(spec)).containsExactly("docker-compose");
+    }
+
+    @Test
+    void aMissingContainerGroupNamesItsProperty() {
+        ProjectSpec spec = containerized(ContainerRuntime.DOCKER, ProjectFixtures.postgres(), null);
+
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> planner.plan(spec))
+                .withMessageContaining("docker-compose")
+                .withMessageContaining("app.containers.docker-compose-group");
     }
 }

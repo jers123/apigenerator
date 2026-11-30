@@ -1,11 +1,14 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Service } from '@angular/core';
 import { Observable } from 'rxjs';
-import { IdentityProviderDefinition, SecurityMechanismDefinition } from './security.models';
+import { IdentityProviderDefinition, SecurityBaseDefinition, SecurityMechanismDefinition } from './security.models';
 
-/** Cliente HTTP de la API de seguridad: métodos y proveedores de identidad. */
+/** Cliente HTTP de la API de seguridad: dependencias base, métodos y proveedores de identidad. */
 @Service()
 export class SecurityApi {
+  /** Ruta de las dependencias base. */
+  private static readonly baseUrl = '/api/v1/security/base';
+
   /** Ruta base de los métodos de seguridad. */
   private static readonly mechanismsUrl = '/api/v1/security/mechanisms';
 
@@ -14,6 +17,24 @@ export class SecurityApi {
 
   /** Cliente HTTP de Angular. */
   private readonly http = inject(HttpClient);
+
+  /**
+   * Obtiene las dependencias base, que entran con cualquier método.
+   * @returns flujo que emite las dependencias en orden
+   */
+  base(): Observable<SecurityBaseDefinition> {
+    return this.http.get<SecurityBaseDefinition>(SecurityApi.baseUrl);
+  }
+
+  /**
+   * Reemplaza las dependencias base.
+   * @param base nuevas dependencias base
+   * @returns flujo que emite las guardadas; si la API las rechaza, emite un
+   *   `HttpErrorResponse` con un {@link ProblemDetail}
+   */
+  updateBase(base: SecurityBaseDefinition): Observable<SecurityBaseDefinition> {
+    return this.http.put<SecurityBaseDefinition>(SecurityApi.baseUrl, base);
+  }
 
   /**
    * Lista los métodos de seguridad.

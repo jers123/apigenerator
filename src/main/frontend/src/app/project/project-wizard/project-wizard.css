@@ -25,6 +25,16 @@
   color: var(--mat-sys-on-surface-variant);
 }
 
+/* Aviso de un driver que no sirve para el modo elegido */
+.warning {
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font: var(--mat-sys-body-small);
+  background: var(--mat-sys-error-container);
+  color: var(--mat-sys-on-error-container);
+}
+
 .actions {
   display: flex;
   gap: 8px;
@@ -35,6 +45,22 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+/* Casillas de los diagramas, en fila mientras quepan */
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+/* Opciones de Postman, debajo de su interruptor */
+.sub-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0 0 12px;
 }
 
 .hint {

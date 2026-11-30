@@ -38,7 +38,26 @@ export interface SecurityMechanismDefinition {
   readonly managesUsers: boolean;
   /** Ids de los métodos con los que no se puede combinar. */
   readonly conflictsWith: readonly string[];
-  /** Artefactos que agrega, en orden. */
+  /** Artefactos propios que agrega además de la base, en orden; puede estar vacía. */
+  readonly dependencies: readonly DependencyDefinition[];
+}
+
+/**
+ * Dependencias base de seguridad, que entran con cualquier método (espejo de
+ * `SecurityBaseDefinition`). Es el cuerpo y la respuesta de `/api/v1/security/base`.
+ */
+export interface SecurityBaseDefinition {
+  /** Artefactos en orden. */
+  readonly dependencies: readonly DependencyDefinition[];
+}
+
+/** Método elegido con sus dependencias propias, para el paso "Dependencias". */
+export interface ChosenSecurityMechanism {
+  /** Id del método. */
+  readonly id: string;
+  /** Nombre visible. */
+  readonly name: string;
+  /** Artefactos propios, además de la base. */
   readonly dependencies: readonly DependencyDefinition[];
 }
 

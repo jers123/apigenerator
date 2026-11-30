@@ -1,0 +1,86 @@
+:host {
+  display: block;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.title {
+  margin: 0;
+  font: var(--mat-sys-title-medium);
+}
+
+.header-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table th,
+.table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.table th {
+  font: var(--mat-sys-label-large);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.number {
+  width: 90px;
+  text-align: right;
+}
+
+.table td.number {
+  text-align: right;
+}
+
+.actions-cell {
+  width: 330px;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.name {
+  font: var(--mat-sys-title-small);
+  color: var(--mat-sys-primary);
+}
+
+.confirm {
+  margin-right: 4px;
+  color: var(--mat-sys-error);
+}
+
+.error,
+.notice {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+
+.error {
+  background: var(--mat-sys-error-container);
+  color: var(--mat-sys-on-error-container);
+}
+
+.notice {
+  background: var(--mat-sys-tertiary-container);
+  color: var(--mat-sys-on-tertiary-container);
+}
+
+.hint {
+  color: var(--mat-sys-on-surface-variant);
+}

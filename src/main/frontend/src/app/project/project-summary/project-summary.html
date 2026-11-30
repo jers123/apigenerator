@@ -32,6 +32,8 @@
         {{ sent.build.buildTool === 'MAVEN' ? 'Maven' : 'Gradle' }} · Java {{ sent.build.javaVersion }} ·
         {{ sent.build.packaging }} · puerto {{ sent.build.serverPort }}{{ sent.build.reactive ? ' · reactivo' : '' }}
       </dd>
+      <dt>Contenedores</dt>
+      <dd data-testid="summary-container">{{ containerText(result.container) }}</dd>
     </dl>
   </section>
 
@@ -66,6 +68,18 @@
       <dd><code>{{ testDatabase.jdbcUrl }}</code> ({{ testDatabase.username }})</dd>
       }
     </dl>
+    @if (result.testDatabaseChanges; as changes) {
+    @if (changes.length > 0) {
+    <div data-testid="summary-test-changes">
+      <p class="hint">La base de pruebas no tiene algunos tipos SQL elegidos y usa estos:</p>
+      <ul>
+        @for (change of changes; track $index) {
+        <li>{{ change.location }}: {{ change.message }}</li>
+        }
+      </ul>
+    </div>
+    }
+    }
   </section>
 
   @if (modelSummary(); as model) {
@@ -118,7 +132,8 @@
     </dl>
     @if (security.authorizationServerArtifactId; as authServer) {
     <p class="second-project" data-testid="summary-auth-server">
-      Se generará un segundo proyecto: <code>{{ authServer }}</code> en el puerto {{ security.authorizationServerPort }}.
+      Se generará un segundo proyecto: <code>{{ authServer }}</code> en el puerto {{ security.authorizationServerPort
+      }}.
     </p>
     }
   </section>
@@ -132,9 +147,20 @@
       <dd>{{ result.options.unitTests ? 'Sí' : 'No' }}</dd>
       <dt>Configuración</dt>
       <dd><code>{{ configFiles[result.options.configFormat] }}</code></dd>
+      <dt>Diagramas</dt>
+      <dd data-testid="summary-diagrams">{{ diagramsText(result.options.diagrams) }}</dd>
+      <dt>Postman</dt>
+      <dd data-testid="summary-postman">{{ postmanText(result.options.postman) }}</dd>
     </dl>
   </section>
 </div>
+
+@if (sent.model.entities.length > 0) {
+<section class="card diagram" data-testid="summary-diagram">
+  <h3 class="title">Diagrama del modelo</h3>
+  <app-model-diagram [model]="sent.model" [engineId]="sent.database?.engineId ?? null" />
+</section>
+}
 
 <section class="card dependencies" data-testid="summary-dependencies">
   <h3 class="title">Dependencias ({{ result.dependencies.length }})</h3>

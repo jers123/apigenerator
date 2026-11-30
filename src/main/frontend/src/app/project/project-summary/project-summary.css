@@ -34,6 +34,12 @@
   background: var(--mat-sys-surface-container-lowest);
 }
 
+/* Diagrama de solo lectura, más bajo que en el paso Modelo */
+.diagram {
+  --diagram-height: 360px;
+  margin-top: 12px;
+}
+
 .dependencies {
   margin-top: 12px;
 }

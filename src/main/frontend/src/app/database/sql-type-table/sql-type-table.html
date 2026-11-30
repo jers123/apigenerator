@@ -1,0 +1,63 @@
+@let rowList = list();
+
+@if (rowList.length > 0) {
+<div class="row header" aria-hidden="true">
+  <span>Tipo SQL</span>
+  <span>Tipo Java</span>
+  <span>Predet.</span>
+  <span>Id</span>
+  <span>Ejemplo</span>
+  <span></span>
+</div>
+}
+
+@for (row of rowList; track row; let i = $index) {
+@let r = row.controls;
+<div class="row" [attr.data-testid]="'sql-type-' + i">
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <input matInput [formControl]="r.template" (blur)="sort()" aria-label="Tipo SQL"
+      [attr.data-testid]="'sql-type-template-' + i" />
+    @if (r.template.hasError('placeholder')) {
+    <mat-error [attr.data-testid]="'sql-type-error-' + i">
+      Marcador desconocido: {{ r.template.getError('placeholder') }}
+    </mat-error>
+    } @else {
+    <mat-error>Obligatorio</mat-error>
+    }
+  </mat-form-field>
+
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-select [formControl]="r.javaType" (selectionChange)="changeJavaType(i)" placeholder="Elige" aria-label="Tipo Java"
+      [attr.data-testid]="'sql-type-java-' + i">
+      @for (type of types; track type.value) {
+      <mat-option [value]="type.value">{{ type.label }}</mat-option>
+      }
+    </mat-select>
+    <mat-error>Obligatorio</mat-error>
+  </mat-form-field>
+
+  <mat-radio-button [checked]="r.defaultType.value" [name]="radioName(row, i)" [disabled]="r.javaType.value === null"
+    (change)="setDefault(i)" aria-label="Predeterminado" [attr.data-testid]="'sql-type-default-' + i" />
+
+  <mat-checkbox [formControl]="r.idCapable" aria-label="Sirve como id" [attr.data-testid]="'sql-type-id-' + i" />
+
+  <span class="example" [attr.data-testid]="'sql-type-example-' + i">{{ example(r.template.value) }}</span>
+
+  <button matButton type="button" class="delete" (click)="remove(i)" [attr.aria-label]="'Borrar ' + r.template.value"
+    [attr.data-testid]="'sql-type-delete-' + i">✕</button>
+</div>
+} @empty {
+<p class="hint" data-testid="no-sql-types">Sin tipos SQL. Agrega filas o carga los tipos ANSI para empezar.</p>
+}
+
+@if (tableError(); as message) {
+<p class="field-error" role="alert" data-testid="sql-types-error">{{ message }}</p>
+}
+
+@if (rowList.length > 0 && missing() !== '') {
+<p class="hint" data-testid="missing-java-types">
+  Tipos Java sin tipo SQL en este motor; el modelo no podrá usarlos: {{ missing() }}
+</p>
+}
+
+<button matButton type="button" (click)="add()" data-testid="add-sql-type">+ Tipo SQL</button>

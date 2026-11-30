@@ -77,6 +77,19 @@
                 <mat-hint>{{ templateHint }}</mat-hint>
                 <mat-error>Obligatoria</mat-error>
             </mat-form-field>
+
+            @if (!engineForm.controls.embedded.value) {
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="wide">
+                <mat-label>Módulo Testcontainers</mat-label>
+                <input matInput [formControl]="engineForm.controls.testcontainersModule"
+                    placeholder="org.testcontainers:testcontainers-postgresql" data-testid="engine-testcontainers" />
+                <mat-hint>
+                    groupId:artifactId del módulo; vacío si no tiene. Con Docker o Podman, las pruebas de integración
+                    levantan la base de pruebas en un contenedor.
+                </mat-hint>
+                <mat-error>Use groupId:artifactId, por ejemplo org.testcontainers:testcontainers-postgresql</mat-error>
+            </mat-form-field>
+            }
         </div>
 
         <p class="hint">
@@ -87,6 +100,25 @@
         @if (engineForm.hasError('portRequired')) {
         <p class="field-error">Un motor con servidor necesita puerto.</p>
         }
+
+        <h3 class="subtitle">Tipos SQL</h3>
+        <p class="hint">
+            {{ sqlTypesHint }}
+            <a [href]="typesDocUrl" target="_blank" rel="noopener" data-testid="types-doc">
+                Ver la tabla de equivalencias SQL ↔ Java
+            </a>
+        </p>
+        <app-sql-type-table [rows]="engineForm.controls.sqlTypes" />
+        <div class="actions">
+            <button matButton type="button" (click)="loadAnsi(engineForm)" [disabled]="!defaultTypes.hasValue()"
+                data-testid="load-ansi">
+                Cargar tipos ANSI
+            </button>
+        </div>
+        <p class="hint">
+            «Cargar tipos ANSI» reemplaza la tabla por un tipo estándar por cada tipo Java, como punto de partida
+            para ajustarla al motor.
+        </p>
 
         <h3 class="subtitle">Driver</h3>
         <app-group-editor [form]="engineForm.controls.driverGroup" [categories]="databaseCategories"

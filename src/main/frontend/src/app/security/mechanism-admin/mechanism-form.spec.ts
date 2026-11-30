@@ -3,14 +3,22 @@ import { SecurityMechanismDefinition } from "../security.models";
 
 describe('mechanismForm', () => {
   const definition: SecurityMechanismDefinition = {
-    id: 'form-login', name: 'Formulario', description: 'Login con sesión', role: 'BROWSER_LOGIN',
-    reactiveSupported: true, requiresIssuer: false, managesUsers: true, conflictsWith: ['jwt', 'http-basic'],
-    dependencies: [{ name: 'Spring Security', groupId: 'org.springframework.boot', artifactId: 'spring-boot-starter-security',
-      version: null, kind: 'LIBRARY', mavenScope: 'COMPILE', gradleScope: 'IMPLEMENTATION', includedByDefault: true, reactive: false }],
+    id: 'oidc-login', name: 'OIDC Login', description: 'Login con proveedor', role: 'BROWSER_LOGIN',
+    reactiveSupported: true, requiresIssuer: true, managesUsers: false, conflictsWith: ['jwt', 'http-basic'],
+    dependencies: [{ name: 'OAuth2 Client', groupId: 'org.springframework.boot',
+      artifactId: 'spring-boot-starter-security-oauth2-client', version: null, kind: 'LIBRARY', mavenScope: 'COMPILE',
+      gradleScope: 'IMPLEMENTATION', includedByDefault: true, reactive: false }],
   };
 
-  it('un método nuevo empieza inválido hasta tener id, nombre y coordenadas', () => {
-    expect(mechanismForm().valid).toBe(false);
+  it('un método nuevo empieza sin dependencias propias e inválido hasta tener id y nombre', () => {
+    const form = mechanismForm();
+    expect(form.controls.dependencies.length).toBe(0);
+    expect(form.valid).toBe(false);
+
+    form.patchValue({ id: 'csrf', name: 'CSRF' });
+
+    expect(form.valid).toBe(true);
+    expect(toMechanismDefinition(form).dependencies).toEqual([]);
   });
 
   it('solo la autenticación de la API y el login pueden necesitar emisor', () => {
@@ -24,7 +32,7 @@ describe('mechanismForm', () => {
 
   it('convierte el formulario sin cambios y con los choques ordenados', () => {
     const form = mechanismForm(definition);
-    form.controls.name.setValue('  Formulario  ');
+    form.controls.name.setValue('  OIDC Login  ');
 
     expect(toMechanismDefinition(form)).toEqual({ ...definition, conflictsWith: ['http-basic', 'jwt'] });
   });

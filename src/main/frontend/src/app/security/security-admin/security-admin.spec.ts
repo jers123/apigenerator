@@ -13,7 +13,7 @@ describe('SecurityAdmin', () => {
 
   afterEach(() => http.verify());
 
-  it('muestra las pestañas Métodos y Proveedores y solo carga la abierta', async () => {
+  it('muestra las pestañas Métodos, Proveedores y Dependencias base, y solo carga la abierta', async () => {
     const fixture = TestBed.createComponent(SecurityAdmin);
     TestBed.tick();
     await new Promise((resolve) => setTimeout(resolve));
@@ -21,9 +21,10 @@ describe('SecurityAdmin', () => {
 
     const tabs = [...(fixture.nativeElement as HTMLElement).querySelectorAll('[role="tab"]')]
       .map((tab) => tab.textContent?.trim());
-    expect(tabs).toEqual(['Métodos', 'Proveedores']);
+    expect(tabs).toEqual(['Métodos', 'Proveedores', 'Dependencias base']);
 
     http.expectOne('/api/v1/security/mechanisms').flush([]);
     http.expectNone('/api/v1/security/identity-providers');
+    http.expectNone('/api/v1/security/base');
   });
 });

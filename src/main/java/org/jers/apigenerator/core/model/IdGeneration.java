@@ -13,17 +13,17 @@ import java.util.Set;
 public enum IdGeneration {
 
     /** Autoincremento de la base de datos. */
-    IDENTITY("Autoincremento (IDENTITY)", Set.of(ScalarType.INTEGER, ScalarType.LONG)),
+    IDENTITY("Autoincremento (IDENTITY)", Set.of(ScalarType.INTEGER, ScalarType.LONG, ScalarType.SHORT)),
 
     /** Secuencia de la base de datos; cada entidad tiene la suya. */
-    SEQUENCE("Secuencia", Set.of(ScalarType.INTEGER, ScalarType.LONG)),
+    SEQUENCE("Secuencia", Set.of(ScalarType.INTEGER, ScalarType.LONG, ScalarType.SHORT)),
 
     /** UUID generado por Hibernate. */
     UUID("UUID generado", Set.of(ScalarType.UUID, ScalarType.STRING)),
 
     /** Sin generación: el valor lo asigna la aplicación. */
     ASSIGNED("Asignado por la aplicación",
-            Set.of(ScalarType.STRING, ScalarType.INTEGER, ScalarType.LONG, ScalarType.UUID));
+            Set.of(ScalarType.STRING, ScalarType.INTEGER, ScalarType.LONG, ScalarType.SHORT, ScalarType.UUID));
 
     /** Nombre legible. */
     private final String label;

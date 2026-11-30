@@ -1,27 +1,48 @@
 package org.jers.apigenerator.core.security;
 
+import org.jers.apigenerator.core.catalog.Dependency;
 import org.jers.apigenerator.core.common.DomainValidationException;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 
 /**
- * Catálogo de métodos de seguridad. Es inmutable y garantiza ids y nombres
+ * Catálogo de seguridad: las dependencias base, que entran con cualquier
+ * método, y los métodos con sus dependencias propias. Es inmutable y
+ * garantiza una base sin artefactos repetidos, ids y nombres de métodos
  * únicos, choques que apuntan a métodos existentes y como máximo un servidor
  * de autorización.
  *
+ * @param base       dependencias comunes a todos los métodos, como Spring
+ *                   Security y sus pruebas; puede estar vacía
  * @param mechanisms métodos en el orden en que se muestran; puede estar vacía
  */
-public record SecurityCatalog(List<SecurityMechanism> mechanisms) {
+public record SecurityCatalog(List<Dependency> base, List<SecurityMechanism> mechanisms) {
 
     /**
-     * Valida el catálogo y protege su lista.
+     * Valida el catálogo y protege sus listas.
      *
-     * @throws NullPointerException      si la lista o alguno de sus elementos es {@code null}
-     * @throws DomainValidationException si hay ids o nombres repetidos, un
-     *                                   choque con un método inexistente o
-     *                                   más de un servidor de autorización
+     * @throws NullPointerException      si la lista de métodos o alguno de los
+     *                                   elementos es {@code null}
+     * @throws DomainValidationException si la base repite un artefacto, hay
+     *                                   ids o nombres repetidos, un choque
+     *                                   con un método inexistente o más de
+     *                                   un servidor de autorización
      */
     public SecurityCatalog {
+        base = base == null ? List.of() : List.copyOf(base);
+        Set<String> coordinates = new HashSet<>();
+        for (Dependency dependency : base) {
+            if (!coordinates.add(dependency.coordinates())) {
+                throw new DomainValidationException("Dependencia base de seguridad repetida: "
+                        + dependency.coordinates());
+            }
+        }
         Objects.requireNonNull(mechanisms, "mechanisms es obligatoria");
         mechanisms = List.copyOf(mechanisms);
         Set<String> ids = new HashSet<>();
@@ -50,6 +71,15 @@ public record SecurityCatalog(List<SecurityMechanism> mechanisms) {
     }
 
     /**
+     * Crea un catálogo sin dependencias base.
+     *
+     * @param mechanisms métodos en el orden en que se muestran
+     */
+    public SecurityCatalog(final List<SecurityMechanism> mechanisms) {
+        this(List.of(), mechanisms);
+    }
+
+    /**
      * Busca un método por su id.
      *
      * @param id identificador del método
@@ -70,6 +100,20 @@ public record SecurityCatalog(List<SecurityMechanism> mechanisms) {
     }
 
     /**
+     * Coordenadas de todas las librerías de seguridad: las de la base y las
+     * de cada método.
+     *
+     * @return {@code groupId:artifactId} sin repetir, en orden de aparición
+     */
+    public Set<String> artifacts() {
+        Set<String> all = new LinkedHashSet<>();
+        base.forEach(dependency -> all.add(dependency.coordinates()));
+        mechanisms.forEach(mechanism -> mechanism.dependencies()
+                .forEach(dependency -> all.add(dependency.coordinates())));
+        return Set.copyOf(all);
+    }
+
+    /**
      * Indica si dos métodos no se pueden combinar. El choque cuenta en los
      * dos sentidos, aunque solo uno de ellos lo declare.
      *
@@ -79,6 +123,17 @@ public record SecurityCatalog(List<SecurityMechanism> mechanisms) {
      */
     public boolean conflict(final String first, final String second) {
         return declares(first, second) || declares(second, first);
+    }
+
+    /**
+     * Devuelve un catálogo nuevo con otras dependencias base y los mismos métodos.
+     *
+     * @param newBase dependencias base
+     * @return catálogo nuevo, validado
+     * @throws DomainValidationException si la base repite un artefacto
+     */
+    public SecurityCatalog withBase(final List<Dependency> newBase) {
+        return new SecurityCatalog(Objects.requireNonNull(newBase, "newBase es obligatoria"), mechanisms);
     }
 
     /**
@@ -97,7 +152,7 @@ public record SecurityCatalog(List<SecurityMechanism> mechanisms) {
         }
         List<SecurityMechanism> next = new ArrayList<>(mechanisms);
         next.add(mechanism);
-        return new SecurityCatalog(next);
+        return new SecurityCatalog(base, next);
     }
 
     /**
@@ -114,7 +169,7 @@ public record SecurityCatalog(List<SecurityMechanism> mechanisms) {
         if (findMechanism(mechanism.id()).isEmpty()) {
             throw new SecurityMechanismNotFoundException(mechanism.id());
         }
-        return new SecurityCatalog(mechanisms.stream()
+        return new SecurityCatalog(base, mechanisms.stream()
                 .map(current -> current.id().equals(mechanism.id()) ? mechanism : current)
                 .toList());
     }

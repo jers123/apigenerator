@@ -18,11 +18,12 @@ public final class TestSecurityCatalogs {
     }
 
     /**
-     * HTTP Basic y OAuth2 Resource Server (con emisor) para la API, formulario
-     * que choca con HTTP Basic, CORS y servidor de autorización (no reactivo).
+     * Base con Spring Security y sus pruebas; HTTP Basic y OAuth2 Resource
+     * Server (con emisor) para la API, formulario que choca con HTTP Basic,
+     * CORS y servidor de autorización (no reactivo).
      */
     public static SecurityCatalog small() {
-        return new SecurityCatalog(List.of(
+        return new SecurityCatalog(base(), List.of(
                 mechanism("http-basic", "HTTP Basic", SecurityRole.API_AUTHENTICATION, false, Set.of()),
                 mechanism("oauth2-resource-server", "OAuth2 Resource Server", SecurityRole.API_AUTHENTICATION, true,
                         Set.of()),
@@ -32,7 +33,17 @@ public final class TestSecurityCatalogs {
                         Set.of())));
     }
 
-    /** Método con el starter de seguridad; solo el servidor de autorización no funciona en reactivo. */
+    /** Dependencias base: Spring Security y Spring Security Test. */
+    public static List<Dependency> base() {
+        return List.of(starter(), library("Spring Security Test", "spring-boot-starter-security-test",
+                MavenScope.TEST, GradleScope.TEST_IMPLEMENTATION));
+    }
+
+    /**
+     * Método que repite el starter de la base entre sus dependencias, para
+     * probar que no se duplica; solo el servidor de autorización no funciona
+     * en reactivo.
+     */
     public static SecurityMechanism mechanism(final String id, final String name, final SecurityRole role,
                                               final boolean requiresIssuer, final Set<String> conflicts) {
         return new SecurityMechanism(id, name, "Descripción de " + name, role, List.of(starter()),
@@ -40,7 +51,13 @@ public final class TestSecurityCatalogs {
     }
 
     private static Dependency starter() {
-        return new Dependency("Spring Security", "org.springframework.boot", "spring-boot-starter-security", null,
-                DependencyKind.LIBRARY, MavenScope.COMPILE, GradleScope.IMPLEMENTATION, true, false);
+        return library("Spring Security", "spring-boot-starter-security", MavenScope.COMPILE,
+                GradleScope.IMPLEMENTATION);
+    }
+
+    private static Dependency library(final String name, final String artifactId, final MavenScope mavenScope,
+                                      final GradleScope gradleScope) {
+        return new Dependency(name, "org.springframework.boot", artifactId, null, DependencyKind.LIBRARY,
+                mavenScope, gradleScope, true, false);
     }
 }

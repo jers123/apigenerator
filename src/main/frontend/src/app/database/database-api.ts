@@ -1,12 +1,12 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Service } from '@angular/core';
 import { Observable } from 'rxjs';
-import { DatabaseEngine, DatabaseEngineRequest } from './database.models';
+import { ColumnTypes, DatabaseEngine, DatabaseEngineRequest } from './database.models';
 
 /** Cliente HTTP de la API de motores de base de datos. */
 @Service()
 export class DatabaseApi {
-    /** Ruta base de los endpoints de motores. */
+  /** Ruta base de los endpoints de motores. */
   private static readonly baseUrl = '/api/v1/databases';
 
   /** Cliente HTTP de Angular. */
@@ -18,6 +18,14 @@ export class DatabaseApi {
    */
   list(): Observable<readonly DatabaseEngine[]> {
     return this.http.get<readonly DatabaseEngine[]>(DatabaseApi.baseUrl);
+  }
+
+  /**
+   * Tipos SQL ANSI, uno por tipo de atributo, para llenar rápido la tabla de un motor.
+   * @returns flujo que emite la plantilla de cada tipo de atributo
+   */
+  defaultColumnTypes(): Observable<ColumnTypes> {
+    return this.http.get<ColumnTypes>(`${DatabaseApi.baseUrl}/default-column-types`);
   }
 
   /**

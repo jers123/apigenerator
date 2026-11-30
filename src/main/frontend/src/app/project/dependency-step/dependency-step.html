@@ -47,21 +47,36 @@
     }
 
     @if (securityArtifacts().length > 0) {
-    @let securityChosen = securityDependencies().length > 0;
     <section class="section" data-testid="security-section">
       <h3 class="section-title">Seguridad</h3>
       <div class="groups">
-        <article class="group group--locked" [class.group--selected]="securityChosen" data-testid="group-security">
-          <mat-checkbox [checked]="securityChosen" [disabled]="true">Spring Security</mat-checkbox>
+        <article class="group group--locked" [class.group--selected]="securityEnabled()" data-testid="group-security">
+          <mat-checkbox [checked]="securityEnabled()" [disabled]="true">Spring Security</mat-checkbox>
           <p class="lock-reason">
-            {{ securityChosen ? 'Incluido por la seguridad elegida en «Seguridad».' : 'Se agrega al elegir un método en «Seguridad».' }}
+            {{ securityEnabled() ? 'Incluido por la seguridad elegida en «Seguridad».' : 'Se agrega al elegir un método en «Seguridad».' }}
           </p>
           <ul class="artifacts">
-            @for (dependency of securityDependencies(); track dependency.groupId + ':' + dependency.artifactId) {
+            @for (dependency of securityBase(); track dependency.groupId + ':' + dependency.artifactId) {
             <li [title]="dependency.groupId + ':' + dependency.artifactId">{{ dependency.name }}</li>
             }
           </ul>
         </article>
+
+        @for (mechanism of securityMechanisms(); track mechanism.id) {
+        <article class="group group--locked group--selected" [attr.data-testid]="'group-security-' + mechanism.id">
+          <mat-checkbox [checked]="true" [disabled]="true">{{ mechanism.name }}</mat-checkbox>
+          <p class="lock-reason">Elegido en «Seguridad».</p>
+          @if (mechanism.dependencies.length > 0) {
+          <ul class="artifacts">
+            @for (dependency of mechanism.dependencies; track dependency.groupId + ':' + dependency.artifactId) {
+            <li [title]="dependency.groupId + ':' + dependency.artifactId">{{ dependency.name }}</li>
+            }
+          </ul>
+          } @else {
+          <p class="lock-reason">Sin librerías adicionales: le basta Spring Security.</p>
+          }
+        </article>
+        }
       </div>
     </section>
     }
@@ -107,10 +122,10 @@
       }
     </ol>
 
-    @if (securityDependencies().length > 0) {
+    @if (securityLibraries().length > 0) {
     <h3 class="section-title">Del paso Seguridad</h3>
     <ol class="summary-list" data-testid="security-dependencies">
-      @for (dependency of securityDependencies(); track dependency.groupId + ':' + dependency.artifactId) {
+      @for (dependency of securityLibraries(); track dependency.groupId + ':' + dependency.artifactId) {
       <li>
         <span class="summary-name">{{ dependency.name }}</span>
         <span class="summary-meta">

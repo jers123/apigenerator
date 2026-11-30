@@ -1,4 +1,5 @@
 {
+  "schemaVersion" : 2,
   "groups" : [ {
     "id" : "maven",
     "name" : "Maven",
@@ -246,6 +247,23 @@
     "selectedByDefault" : false,
     "requiresDatabase" : false
   }, {
+    "id" : "docker-compose",
+    "name" : "Docker Compose Support",
+    "category" : "SPRING",
+    "dependencies" : [ {
+      "name" : "Docker Compose Support",
+      "groupId" : "org.springframework.boot",
+      "artifactId" : "spring-boot-docker-compose",
+      "version" : null,
+      "kind" : "LIBRARY",
+      "mavenScope" : "RUNTIME",
+      "gradleScope" : "DEVELOPMENT_ONLY",
+      "includedByDefault" : true,
+      "reactive" : false
+    } ],
+    "selectedByDefault" : false,
+    "requiresDatabase" : true
+  }, {
     "id" : "spring-for-rabbitmq",
     "name" : "Spring for RabbitMQ",
     "category" : "SPRING",
@@ -350,6 +368,33 @@
     } ],
     "selectedByDefault" : false,
     "requiresDatabase" : false
+  }, {
+    "id" : "testcontainers",
+    "name" : "Testcontainers",
+    "category" : "OTHER",
+    "dependencies" : [ {
+      "name" : "Spring Boot Testcontainers",
+      "groupId" : "org.springframework.boot",
+      "artifactId" : "spring-boot-testcontainers",
+      "version" : null,
+      "kind" : "LIBRARY",
+      "mavenScope" : "TEST",
+      "gradleScope" : "TEST_IMPLEMENTATION",
+      "includedByDefault" : true,
+      "reactive" : false
+    }, {
+      "name" : "Testcontainers JUnit Jupiter",
+      "groupId" : "org.testcontainers",
+      "artifactId" : "testcontainers-junit-jupiter",
+      "version" : null,
+      "kind" : "LIBRARY",
+      "mavenScope" : "TEST",
+      "gradleScope" : "TEST_IMPLEMENTATION",
+      "includedByDefault" : true,
+      "reactive" : false
+    } ],
+    "selectedByDefault" : false,
+    "requiresDatabase" : true
   }, {
     "id" : "springdoc-openapi",
     "name" : "SpringDoc OpenAPI",

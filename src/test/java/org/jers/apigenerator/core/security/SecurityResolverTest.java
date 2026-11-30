@@ -6,6 +6,7 @@ import org.jers.apigenerator.testsupport.TestSecurityCatalogs;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -32,21 +33,39 @@ class SecurityResolverTest {
     }
 
     @Test
-    void withoutSecurityNothingIsAdded() {
+    void withoutSecurityNothingIsAddedNotEvenTheBase() {
         ResolvedSecurity security = resolver.resolve(SecuritySelection.none(), false);
 
         assertThat(security.enabled()).isFalse();
         assertThat(security.dependencies()).isEmpty();
+        assertThat(security.authorizationServerDependencies()).isEmpty();
         assertThat(security.generatesAuthorizationServer()).isFalse();
     }
 
     @Test
-    void sharedArtifactsAppearOnce() {
+    void theBaseComesFirstAndSharedArtifactsAppearOnce() {
         ResolvedSecurity security = resolver.resolve(api("http-basic", null, "cors"), false);
 
         assertThat(security.mechanisms()).extracting(SecurityMechanism::id).containsExactly("http-basic", "cors");
         assertThat(security.dependencies()).extracting(Dependency::artifactId)
-                .containsExactly("spring-boot-starter-security");
+                .containsExactly("spring-boot-starter-security", "spring-boot-starter-security-test");
+    }
+
+    @Test
+    void theExtrasOfEachMechanismComeAfterTheBase() {
+        Dependency resourceServer = new Dependency("Resource Server", "org.springframework.boot",
+                "spring-boot-starter-security-oauth2-resource-server", null,
+                org.jers.apigenerator.core.catalog.DependencyKind.LIBRARY,
+                org.jers.apigenerator.core.catalog.MavenScope.COMPILE,
+                org.jers.apigenerator.core.catalog.GradleScope.IMPLEMENTATION, true, false);
+        SecurityMechanism jwt = new SecurityMechanism("jwt", "JWT propio", "", SecurityRole.API_AUTHENTICATION,
+                List.of(resourceServer), true, false, true, Set.of());
+        SecurityResolver withJwt = new SecurityResolver(TestSecurityCatalogs.small().withMechanismAdded(jwt),
+                TestIdentityProviders.small());
+
+        assertThat(withJwt.resolve(api("jwt", null), false).dependencies()).extracting(Dependency::artifactId)
+                .containsExactly("spring-boot-starter-security", "spring-boot-starter-security-test",
+                        "spring-boot-starter-security-oauth2-resource-server");
     }
 
     @Test
@@ -94,12 +113,14 @@ class SecurityResolverTest {
     }
 
     @Test
-    void theOwnServerIsGeneratedAndIssuesFromPort9000() {
+    void theOwnServerIsGeneratedWithTheBaseAndIssuesFromPort9000() {
         ResolvedSecurity security = resolver.resolve(
                 api("oauth2-resource-server", new TokenIssuer.OwnAuthorizationServer()), false);
 
         assertThat(security.generatesAuthorizationServer()).isTrue();
         assertThat(security.issuerUri()).isEqualTo("http://localhost:9000");
+        assertThat(security.authorizationServerDependencies()).extracting(Dependency::artifactId)
+                .containsExactly("spring-boot-starter-security", "spring-boot-starter-security-test");
     }
 
     @Test
@@ -149,8 +170,7 @@ class SecurityResolverTest {
     @Test
     void servletOnlyMechanismsAreRejectedInReactiveProjects() {
         SecurityMechanism saml = new SecurityMechanism("saml", "SAML", "", SecurityRole.API_AUTHENTICATION,
-                TestSecurityCatalogs.small().findMechanism("http-basic").orElseThrow().dependencies(),
-                false, false, false, Set.of());
+                List.of(), false, false, false, Set.of());
         SecurityResolver withSaml = new SecurityResolver(TestSecurityCatalogs.small().withMechanismAdded(saml),
                 TestIdentityProviders.small());
 

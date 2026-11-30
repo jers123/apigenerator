@@ -1,5 +1,5 @@
 import { BuildTool, DependencyKind, GradleScope, MavenScope } from "../catalog/catalog.models";
-import { DomainModel } from "../model/model.models";
+import { DomainModel, ModelIssue } from "../model/model.models";
 
 /** Estilo de arquitectura del proyecto generado. */
 export type ArchitectureStyle =
@@ -34,6 +34,71 @@ export type Persistence = 'NONE' | 'IN_MEMORY' | 'DATABASE';
 
 /** Tipo de emisor de tokens. */
 export type IssuerType = 'OWN_SERVER' | 'PROVIDER';
+
+/** Herramienta de contenedores (espejo de `ContainerRuntime`). */
+export type ContainerRuntime = 'NONE' | 'DOCKER' | 'PODMAN';
+
+/** Opción de herramienta de contenedores para la pantalla. */
+export interface ContainerRuntimeOption {
+  /** Valor que se envía a la API. */
+  readonly value: ContainerRuntime;
+  /** Nombre legible. */
+  readonly label: string;
+  /** Archivo de la imagen, o `null` sin contenedores. */
+  readonly imageFile: string | null;
+}
+
+/** Herramientas en el orden en que se ofrecen; igual que en el backend. */
+export const CONTAINER_RUNTIMES: readonly ContainerRuntimeOption[] = [
+  { value: 'NONE', label: 'Ninguno', imageFile: null },
+  { value: 'DOCKER', label: 'Docker', imageFile: 'Dockerfile' },
+  { value: 'PODMAN', label: 'Podman', imageFile: 'Containerfile' },
+];
+
+/** Diagrama UML que se genera (espejo de `DiagramKind`). */
+export type DiagramKind = 'ENTITY_RELATIONSHIP' | 'CLASS' | 'SEQUENCE' | 'PACKAGE';
+
+/** Opción de diagrama para la pantalla. */
+export interface DiagramKindOption {
+  /** Valor que se envía a la API. */
+  readonly value: DiagramKind;
+  /** Nombre legible. */
+  readonly label: string;
+  /** Si necesita una base de desarrollo, porque usa sus tipos SQL. */
+  readonly requiresDatabase: boolean;
+}
+
+/** Diagramas en el orden en que se ofrecen; igual que en el backend. */
+export const DIAGRAM_KINDS: readonly DiagramKindOption[] = [
+  { value: 'ENTITY_RELATIONSHIP', label: 'Entidad‑relación', requiresDatabase: true },
+  { value: 'CLASS', label: 'Clases', requiresDatabase: false },
+  { value: 'SEQUENCE', label: 'Secuencia (uno por entidad)', requiresDatabase: false },
+  { value: 'PACKAGE', label: 'Paquetes y componentes', requiresDatabase: false },
+];
+
+/** Diagramas marcados en un proyecto nuevo. */
+export const DEFAULT_DIAGRAMS: readonly DiagramKind[] = ['ENTITY_RELATIONSHIP', 'CLASS'];
+
+/** Colección Postman (espejo de `PostmanOptions`). */
+export interface PostmanOptions {
+  /** Si se genera la colección. */
+  readonly enabled: boolean;
+  /** Si además se genera un archivo de entorno; si no, van como variables de la colección. */
+  readonly withEnvironment: boolean;
+  /** Si cada petición verifica el código de estado esperado. */
+  readonly statusChecks: boolean;
+}
+
+/** Sin colección, con las opciones por defecto listas por si se activa. */
+export const POSTMAN_DISABLED: PostmanOptions = { enabled: false, withEnvironment: true, statusChecks: true };
+
+/** Grupos que agregan los contenedores (espejo de `ContainerDependencyGroups`). */
+export interface ContainerDependencyGroups {
+  /** Grupo de Docker Compose Support. */
+  readonly dockerComposeGroupId: string;
+  /** Grupo de Testcontainers. */
+  readonly testcontainersGroupId: string;
+}
 
 /** Estilo del catálogo de arquitecturas. */
 export interface ArchitectureStyleInfo {
@@ -107,6 +172,8 @@ export interface BuildSettingsRequest {
   readonly reactive: boolean;
   /** Puerto HTTP de la aplicación generada. */
   readonly serverPort: number;
+  /** Herramienta de contenedores; omitida equivale a ninguna. */
+  readonly container?: ContainerRuntime;
 }
 
 /** Arquitectura en la petición. */
@@ -127,6 +194,10 @@ export interface GenerationOptions {
   readonly unitTests: boolean;
   /** Formato de los archivos de configuración. */
   readonly configFormat: ConfigFormat;
+  /** Diagramas UML; omitida equivale a ninguno. */
+  readonly diagrams?: readonly DiagramKind[];
+  /** Colección Postman; omitida equivale a desactivada. */
+  readonly postman?: PostmanOptions;
 }
 
 /** Conexión a base de datos en la petición. */
@@ -175,9 +246,9 @@ export interface ProjectRequest {
   readonly build: BuildSettingsRequest;
   /** Estilo, reparto y patrones. */
   readonly architecture: ArchitectureRequest;
-  /** Javadoc, pruebas y formato de configuración. */
+  /** Javadoc, pruebas, configuración, diagramas y Postman. */
   readonly options: GenerationOptions;
-  /** Ids de los grupos marcados (sin los de base de datos ni los del modelo). */
+  /** Ids de los grupos marcados (sin los de base de datos, del modelo ni de contenedores). */
   readonly dependencyGroupIds: readonly string[];
   /** Base de desarrollo, o `null` para trabajar en memoria. */
   readonly database: DatabaseConnectionRequest | null;
@@ -257,6 +328,8 @@ export interface ProjectPlan {
   readonly architecture: ArchitectureRequest;
   /** Opciones de generación. */
   readonly options: GenerationOptions;
+  /** Herramienta de contenedores. */
+  readonly container: ContainerRuntime;
   /** Dónde guarda los datos al ejecutarse. */
   readonly persistence: Persistence;
   /** Dónde guardan los datos las pruebas. */
@@ -269,4 +342,9 @@ export interface ProjectPlan {
   readonly testDatabase: ConnectionSummary | null;
   /** Seguridad y segundo proyecto. */
   readonly security: SecuritySummary;
+  /**
+   * Tipos SQL que cambian en la base de pruebas porque su motor no tiene los
+   * elegidos. El servidor siempre la envía; es opcional por compatibilidad.
+   */
+  readonly testDatabaseChanges?: readonly ModelIssue[];
 }

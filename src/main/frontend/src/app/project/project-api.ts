@@ -1,12 +1,12 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Service } from '@angular/core';
 import { Observable } from 'rxjs';
-import { ArchitectureCatalog, ProjectPlan, ProjectRequest } from './project.models';
+import { ArchitectureCatalog, ContainerDependencyGroups, ProjectPlan, ProjectRequest } from './project.models';
 
 /** Cliente HTTP de las APIs de arquitecturas y del proyecto a generar. */
 @Service()
 export class ProjectApi {
-    /** Cliente HTTP de Angular. */
+  /** Cliente HTTP de Angular. */
   private readonly http = inject(HttpClient);
 
   /**
@@ -25,5 +25,13 @@ export class ProjectApi {
    */
   plan(request: ProjectRequest): Observable<ProjectPlan> {
     return this.http.post<ProjectPlan>('/api/v1/projects/plan', request);
+  }
+
+  /**
+   * Obtiene los grupos que Docker o Podman agregan solos al proyecto.
+   * @returns flujo que emite los ids de Docker Compose y Testcontainers
+   */
+  containerGroups(): Observable<ContainerDependencyGroups> {
+    return this.http.get<ContainerDependencyGroups>('/api/v1/projects/container-groups');
   }
 }

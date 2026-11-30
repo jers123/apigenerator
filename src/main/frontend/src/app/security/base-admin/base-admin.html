@@ -1,0 +1,32 @@
+<section class="detail">
+    @if (base.isLoading()) {
+    <mat-progress-bar mode="indeterminate" />
+    }
+
+    @if (loadError(); as message) {
+    <p class="error" role="alert" data-testid="load-error">{{ message }}</p>
+    }
+
+    @if (rows(); as baseRows) {
+    <h2 class="title">Dependencias base</h2>
+    <p class="hint" data-testid="base-hint">
+        Entran en el proyecto siempre que se elija algún método de seguridad, y también en el servidor de
+        autorización propio. Cada método agrega solo sus dependencias propias.
+    </p>
+
+    <app-dependency-rows [rows]="baseRows" />
+
+    @if (saveError(); as message) {
+    <p class="error" role="alert" data-testid="save-error">{{ message }}</p>
+    }
+    @if (notice(); as message) {
+    <p class="notice" role="status" data-testid="notice">{{ message }}</p>
+    }
+
+    <div class="actions">
+        <button matButton="filled" type="button" (click)="save(baseRows)" [disabled]="saving()" data-testid="save">
+            Guardar
+        </button>
+    </div>
+    }
+</section>

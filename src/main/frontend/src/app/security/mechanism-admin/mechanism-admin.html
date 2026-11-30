@@ -82,8 +82,12 @@
         </p>
         }
 
-        <h3 class="subtitle">Dependencias</h3>
-        <app-dependency-rows [rows]="mechanismForm.controls.dependencies" />
+        <h3 class="subtitle">Dependencias propias</h3>
+        <p class="hint" data-testid="own-dependencies-hint">
+            Solo las librerías propias de este método. Spring Security y sus pruebas están en la pestaña
+            «Dependencias base» y entran con cualquier método.
+        </p>
+        <app-dependency-rows [rows]="mechanismForm.controls.dependencies" [allowEmpty]="true" />
 
         @if (saveError(); as message) {
         <p class="error" role="alert" data-testid="save-error">{{ message }}</p>

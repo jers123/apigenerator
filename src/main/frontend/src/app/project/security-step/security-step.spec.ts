@@ -16,9 +16,10 @@ describe('SecurityStep', () => {
   const mechanism = (id: string, name: string, role: SecurityRole,
                      extra: Partial<SecurityMechanismDefinition> = {}): SecurityMechanismDefinition => ({
     id, name, description: `Descripción de ${name}`, role, reactiveSupported: true, requiresIssuer: false,
-    managesUsers: false, conflictsWith: [], dependencies: [library('spring-boot-starter-security')], ...extra,
+    managesUsers: false, conflictsWith: [], dependencies: [], ...extra,
   });
 
+  const base = [library('spring-boot-starter-security'), library('spring-boot-starter-security-test')];
   const mechanisms: SecurityMechanismDefinition[] = [
     mechanism('http-basic', 'HTTP Basic', 'API_AUTHENTICATION'),
     mechanism('oauth2-resource-server', 'OAuth2 Resource Server', 'API_AUTHENTICATION', {
@@ -26,7 +27,9 @@ describe('SecurityStep', () => {
     }),
     mechanism('form-login', 'Formulario', 'BROWSER_LOGIN', { conflictsWith: ['http-basic'], reactiveSupported: false }),
     mechanism('cors', 'CORS', 'ADD_ON'),
-    mechanism('authorization-server', 'Servidor propio', 'AUTHORIZATION_SERVER', { reactiveSupported: false }),
+    mechanism('authorization-server', 'Servidor propio', 'AUTHORIZATION_SERVER', {
+      reactiveSupported: false, dependencies: [library('spring-boot-starter-security-oauth2-authorization-server')],
+    }),
   ];
   const keycloak: IdentityProviderDefinition = {
     id: 'keycloak', name: 'Keycloak', description: 'Código abierto', hosting: 'SELF_HOSTED',
@@ -60,12 +63,15 @@ describe('SecurityStep', () => {
     fixture.componentRef.setInput('form', form);
     fixture.componentRef.setInput('reactive', reactive);
     fixture.componentRef.setInput('artifactId', 'api-clientes');
+    let last: SecurityDependencies | undefined;
+    fixture.componentInstance.dependenciesChange.subscribe((value) => (last = value));
     TestBed.tick();
     http.expectOne('/api/v1/security/mechanisms').flush(mechanisms);
     http.expectOne('/api/v1/security/identity-providers').flush([keycloak, github]);
+    http.expectOne('/api/v1/security/base').flush({ dependencies: base });
     await settle();
     await settle();
-    return { fixture, form };
+    return { fixture, form, last: () => last };
   }
 
   const page = (fixture: { nativeElement: unknown }) => fixture.nativeElement as HTMLElement;
@@ -89,6 +95,32 @@ describe('SecurityStep', () => {
     expect(toSecurityRequest(form)).toEqual({ apiAuthenticationId: null, browserLoginId: null, addOnIds: [], issuer: null });
   });
 
+  it('sin métodos informa la base y todas las librerías, pero ningún método elegido', async () => {
+    const { last } = await render();
+
+    expect(last()?.mechanisms).toEqual([]);
+    expect(last()?.base.map((dependency) => dependency.artifactId))
+      .toEqual(['spring-boot-starter-security', 'spring-boot-starter-security-test']);
+    expect(last()?.artifacts).toEqual([
+      'org.springframework.boot:spring-boot-starter-security',
+      'org.springframework.boot:spring-boot-starter-security-oauth2-authorization-server',
+      'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server',
+      'org.springframework.boot:spring-boot-starter-security-test',
+    ]);
+  });
+
+  it('informa cada método elegido con sus dependencias propias, aunque no tenga', async () => {
+    const { fixture, last } = await render();
+
+    await pick(fixture, 'api-http-basic');
+    await pick(fixture, 'addon-cors');
+
+    expect(last()?.mechanisms).toEqual([
+      { id: 'http-basic', name: 'HTTP Basic', dependencies: [] },
+      { id: 'cors', name: 'CORS', dependencies: [] },
+    ]);
+  });
+
   it('los complementos necesitan autenticación de la API', async () => {
     const { fixture, form } = await render();
     expect(input(fixture, 'addon-cors').disabled).toBe(true);
@@ -110,9 +142,7 @@ describe('SecurityStep', () => {
   });
 
   it('un método con emisor exige elegirlo; el servidor propio anuncia el segundo proyecto', async () => {
-    const { fixture, form } = await render();
-    let last: SecurityDependencies | undefined;
-    fixture.componentInstance.dependenciesChange.subscribe((value) => (last = value));
+    const { fixture, form, last } = await render();
 
     await pick(fixture, 'api-oauth2-resource-server');
     expect(text(fixture, 'issuer-section')).toContain('OAuth2 Resource Server');
@@ -123,9 +153,9 @@ describe('SecurityStep', () => {
     expect(form.valid).toBe(true);
     expect(text(fixture, 'issuer-own')).toContain('api-clientes-auth-server');
     expect(toSecurityRequest(form).issuer).toEqual({ type: 'OWN_SERVER', providerId: null, values: {} });
-    expect(last?.chosen.map((dependency) => dependency.artifactId))
+    expect(last()?.mechanisms.map((chosen) => chosen.id)).toEqual(['oauth2-resource-server']);
+    expect(last()?.mechanisms[0].dependencies.map((dependency) => dependency.artifactId))
       .toEqual(['spring-boot-starter-security-oauth2-resource-server']);
-    expect(last?.artifacts).toContain('org.springframework.boot:spring-boot-starter-security');
   });
 
   it('en reactivo bloquea el servidor propio y los métodos que no funcionan', async () => {

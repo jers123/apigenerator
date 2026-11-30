@@ -6,11 +6,14 @@ import { ConnectionFields } from '../connection-fields/connection-fields';
 import { applyEngine, ConnectionForm, DatabasesForm, setConnectionEnabled } from '../project-form';
 import { DatabaseApi } from '../../database/database-api';
 import { DatabaseEngine } from '../../database/database.models';
+import { DriverIssues, DriverSupport, NO_DRIVER_ISSUES } from '../../database/driver-support';
 import { problemMessage } from '../../shared/problem-detail';
+
 
 /**
  * Paso "Bases de datos": desarrollo y pruebas, ambas opcionales. La de
- * pruebas solo existe si hay de desarrollo.
+ * pruebas solo existe si hay de desarrollo. Muestra si el driver de cada base
+ * no sirve para el proyecto, reactivo o no.
  */
 @Component({
   imports: [MatProgressBarModule, MatSlideToggleModule, ConnectionFields],
@@ -22,6 +25,15 @@ import { problemMessage } from '../../shared/problem-detail';
 export class DatabaseStep {
   /** Formulario del paso. */
   readonly form = input.required<DatabasesForm>();
+
+  /** Si el proyecto es reactivo. */
+  readonly reactive = input(false);
+
+  /** Lo que permite el driver de cada motor, o `null` mientras carga. */
+  readonly driverSupports = input<ReadonlyMap<string, DriverSupport> | null>(null);
+
+  /** Problema del driver de cada conexión. */
+  readonly driverIssues = input<DriverIssues>(NO_DRIVER_ISSUES);
 
   /** Cliente de la API de motores. */
   private readonly databaseApi = inject(DatabaseApi);

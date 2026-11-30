@@ -79,7 +79,7 @@
     <div class="flags">
         <mat-checkbox [formControl]="row.controls.includedByDefault">Incluida por defecto</mat-checkbox>
         <mat-checkbox [formControl]="row.controls.reactive">Reactiva</mat-checkbox>
-        <button matButton type="button" (click)="removeDependency(i)" [disabled]="rows().length === 1"
+        <button matButton type="button" (click)="removeDependency(i)" [disabled]="!canRemove()"
             [attr.data-testid]="'remove-' + i">
             Quitar
         </button>
@@ -92,6 +92,8 @@
     <p class="row-error">Una dependencia reactiva no puede ir incluida por defecto: solo se activa en modo reactivo.</p>
     }
 </div>
+} @empty {
+<p data-testid="no-dependencies">Sin dependencias.</p>
 }
 
 <button matButton="tonal" type="button" (click)="addDependency()" data-testid="add-dependency">

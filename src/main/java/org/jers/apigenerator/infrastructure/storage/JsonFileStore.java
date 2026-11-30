@@ -14,9 +14,9 @@ import java.nio.file.StandardCopyOption;
 /**
  * Archivo JSON editable en la carpeta de datos del usuario.
  *
- * <p>La primera vez se crea copiando un archivo de fábrica. Toda escritura
- * va primero a un archivo temporal en la misma carpeta, que después
- * reemplaza al original de forma atómica: si algo falla, el archivo
+ * <p>La primera vez se puede crear copiando un archivo de fábrica. Toda
+ * escritura va primero a un archivo temporal en la misma carpeta, que
+ * después reemplaza al original de forma atómica: si algo falla, el archivo
  * anterior queda intacto y el temporal se elimina.</p>
  *
  * @param <T> tipo del contenido del archivo
@@ -80,6 +80,38 @@ public final class JsonFileStore<T> {
     }
 
     /**
+     * Lee un archivo que ya existe, sin valores de fábrica.
+     *
+     * @return contenido leído y validado por sus constructores
+     * @throws IllegalStateException si no existe, no se puede leer o es
+     *                               inválido; el mensaje nombra el archivo
+     */
+    public T read() {
+        try {
+            return mapper.readValue(file.toFile(), type);
+        } catch (JacksonException e) {
+            throw new IllegalStateException("No se pudo leer " + file + ": " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Lee un recurso con el mismo formato que el archivo, sin copiarlo ni
+     * tocar el archivo; sirve para consultar los valores de fábrica.
+     *
+     * @param resource recurso a leer
+     * @return contenido leído y validado por sus constructores
+     * @throws IllegalStateException si no existe, no se puede leer o es
+     *                               inválido; el mensaje nombra el recurso
+     */
+    public T readResource(final Resource resource) {
+        try (InputStream input = resource.getInputStream()) {
+            return mapper.readValue(input, type);
+        } catch (IOException | JacksonException e) {
+            throw new IllegalStateException("No se pudo leer " + resource.getDescription() + ": " + e.getMessage(), e);
+        }
+    }
+
+    /**
      * Reemplaza el contenido del archivo de forma atómica.
      *
      * @param content contenido nuevo
@@ -94,6 +126,19 @@ public final class JsonFileStore<T> {
         } catch (IOException | JacksonException e) {
             discard(temporary, e);
             throw new IllegalStateException("No se pudo guardar " + file + ": " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Borra el archivo si existe.
+     *
+     * @throws IllegalStateException si existe y no se puede borrar
+     */
+    public void delete() {
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException e) {
+            throw new IllegalStateException("No se pudo borrar " + file + ": " + e.getMessage(), e);
         }
     }
 

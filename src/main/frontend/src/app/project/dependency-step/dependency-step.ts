@@ -5,8 +5,10 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { DependenciesForm } from '../project-form';
+import { ContainerDependencyGroups } from '../project.models';
 import { BuildTool, Dependency, DependencyCategory, DependencyDefinition, DependencyGroup, ResolveRequest } from '../../catalog/catalog.models';
 import { CatalogApi } from '../../catalog/catalog-api';
+import { ChosenSecurityMechanism } from '../../security/security.models';
 import { problemMessage } from '../../shared/problem-detail';
 import { ArtifactCoordinates, ArtifactVersions, coordinatesKey, sameArtifacts } from '../../version/version.models';
 import { VersionApi } from '../../version/version-api';
@@ -39,10 +41,13 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
  * de las dependencias finales que calcula el servidor.
  *
  * Los drivers los decide el paso "Bases de datos", las librerías de
- * seguridad el paso "Seguridad" y los grupos de persistencia y validación el
- * paso "Modelo": aquí se muestran bloqueados y no se guardan en el
- * formulario. Sin base de desarrollo, los grupos que la necesitan quedan
- * bloqueados.
+ * seguridad el paso "Seguridad", los grupos de persistencia y validación el
+ * paso "Modelo" y los de contenedores el contenedor elegido en "Proyecto":
+ * aquí se muestran bloqueados y no se guardan en el formulario. Los grupos
+ * de contenedores siempre están bloqueados y se marcan cuando aplican, igual
+ * que Spring Security. Sin base de desarrollo, los grupos que la necesitan
+ * quedan bloqueados. Si el formulario viene de un borrador, arranca con sus
+ * grupos y versiones en lugar de los del catálogo.
  */
 @Component({
   imports: [MatCheckboxModule, MatFormFieldModule, MatProgressBarModule, MatSelectModule],
@@ -67,14 +72,26 @@ export class DependencyStep {
   /** Grupo del driver de la base de pruebas, o `null` si no hay. */
   readonly testDatabaseDriver = input<string | null>(null);
 
-  /** Artefactos que agregan los métodos elegidos en el paso "Seguridad". */
-  readonly securityDependencies = input<readonly DependencyDefinition[]>([]);
+  /** Dependencias base de seguridad, que entran si hay algún método elegido. */
+  readonly securityBase = input<readonly DependencyDefinition[]>([]);
+
+  /** Métodos elegidos en el paso "Seguridad", con sus dependencias propias. */
+  readonly securityMechanisms = input<readonly ChosenSecurityMechanism[]>([]);
 
   /** Coordenadas `groupId:artifactId` de todas las librerías de seguridad. */
   readonly securityArtifacts = input<readonly string[]>([]);
 
   /** Grupos que agrega el paso "Modelo". */
   readonly modelGroupIds = input<readonly string[]>([]);
+
+  /** Ids de los grupos de contenedores, o `null` mientras no llegan. */
+  readonly containerGroups = input<ContainerDependencyGroups | null>(null);
+
+  /** Grupos de contenedores que entran por lo elegido. */
+  readonly containerGroupIds = input<readonly string[]>([]);
+
+  /** Módulo de Testcontainers del motor de pruebas, o `null`. */
+  readonly testcontainersModule = input<string | null>(null);
 
   /** Cliente de la API del catálogo. */
   private readonly catalogApi = inject(CatalogApi);
@@ -93,6 +110,24 @@ export class DependencyStep {
   /** Si el proyecto tiene base de datos de desarrollo. */
   protected readonly hasDatabase = computed(() => this.databaseDriver() !== null);
 
+  /** Si se eligió algún método de seguridad. */
+  protected readonly securityEnabled = computed(() => this.securityMechanisms().length > 0);
+
+  /** Librerías de seguridad que entran: la base y las propias de cada método, sin repetir. */
+  protected readonly securityLibraries = computed<readonly DependencyDefinition[]>(() => {
+    if (!this.securityEnabled()) {
+      return [];
+    }
+    const unique = new Map<string, DependencyDefinition>();
+    const all = [...this.securityBase(), ...this.securityMechanisms().flatMap((mechanism) => mechanism.dependencies)];
+    for (const dependency of all) {
+      if (!unique.has(coordinatesKey(dependency))) {
+        unique.set(coordinatesKey(dependency), dependency);
+      }
+    }
+    return [...unique.values()];
+  });
+
   /** Librerías de seguridad, para buscar rápido. */
   private readonly securityArtifactSet = computed(() => new Set(this.securityArtifacts()));
 
@@ -106,24 +141,26 @@ export class DependencyStep {
     { equal: sameIds },
   );
 
-  /** Grupos que entran solos: drivers y grupos del modelo, sin repetir y ordenados. */
+  /** Grupos que entran solos: drivers, grupos del modelo y de contenedores, sin repetir y ordenados. */
   private readonly includedGroupIds = computed<readonly string[]>(
-    () => [...new Set([...this.driverGroupIds(), ...this.modelGroupIds()])].sort(),
+    () => [...new Set([...this.driverGroupIds(), ...this.modelGroupIds(), ...this.containerGroupIds()])].sort(),
     { equal: sameIds },
   );
 
   /**
-   * Grupos que marcó el usuario. Empieza con los marcados por defecto cuando
-   * llega el catálogo. Los bloqueados se conservan aquí, pero no cuentan.
+   * Grupos que marcó el usuario. Cuando llega el catálogo empieza con los
+   * del borrador, si el formulario viene de uno, o con los marcados por
+   * defecto. Los bloqueados se conservan aquí, pero no cuentan.
    */
-  protected readonly selectedGroups = linkedSignal<ReadonlySet<string>>(
-    () =>
-      new Set(
-        this.catalogGroups()
-          .filter((group) => group.selectedByDefault && this.isChoosable(group))
-          .map((group) => group.id),
-      ),
-  );
+  protected readonly selectedGroups = linkedSignal<ReadonlySet<string>>(() => {
+    const form = this.form();
+    const choosable = this.catalogGroups().filter((group) => this.isChoosable(group));
+    if (form.controls.fromDraft.value) {
+      const saved = new Set(form.controls.groupIds.value);
+      return new Set(choosable.filter((group) => saved.has(group.id)).map((group) => group.id));
+    }
+    return new Set(choosable.filter((group) => group.selectedByDefault).map((group) => group.id));
+  });
 
   /** Grupos marcados que cuentan: sin bloqueados, en el orden del catálogo. */
   private readonly chosenGroupIds = computed<readonly string[]>(
@@ -190,8 +227,13 @@ export class DependencyStep {
       artifacts ? new Map(artifacts.map((artifact) => [coordinatesKey(artifact), artifact])) : (previous?.value ?? new Map()),
   });
 
-  /** Versiones que eligió el usuario, por clave `groupId:artifactId`. */
-  private readonly chosenVersions = signal<ReadonlyMap<string, string>>(new Map());
+  /**
+   * Versiones que eligió el usuario, por clave `groupId:artifactId`. Empieza
+   * con las del formulario, que en un borrador son las guardadas.
+   */
+  private readonly chosenVersions = linkedSignal<ReadonlyMap<string, string>>(
+    () => new Map(Object.entries(this.form().controls.versions.getRawValue())),
+  );
 
   /** Versión de Spring Boot del proyecto: la del parent. */
   protected readonly springBootVersion = computed(() => {
@@ -220,12 +262,20 @@ export class DependencyStep {
     return error ? problemMessage(error) : null;
   });
 
-  /** Mantiene el formulario al día con lo que se ve en pantalla. */
+  /**
+   * Mantiene el formulario al día con lo que se ve en pantalla. Los grupos se
+   * escriben cuando llegó el catálogo y las versiones cuando llegó la
+   * resolución, para no borrar lo que trae un borrador mientras se carga.
+   */
   constructor() {
     effect(() => {
       const form = this.form();
-      form.controls.groupIds.setValue(this.chosenGroupIds());
-      form.controls.versions.setValue(this.overrides());
+      if (this.catalog.hasValue()) {
+        form.controls.groupIds.setValue(this.chosenGroupIds());
+      }
+      if (this.resolution.hasValue()) {
+        form.controls.versions.setValue(this.overrides());
+      }
     });
   }
 
@@ -248,6 +298,16 @@ export class DependencyStep {
   }
 
   /**
+   * Indica si un grupo es de los que agregan los contenedores.
+   * @param group grupo del catálogo
+   * @returns `true` para Docker Compose y Testcontainers, apliquen o no
+   */
+  private isContainerGroup(group: DependencyGroup): boolean {
+    const groups = this.containerGroups();
+    return groups !== null && (group.id === groups.dockerComposeGroupId || group.id === groups.testcontainersGroupId);
+  }
+
+  /**
    * Indica si un grupo trae alguna librería del catálogo de seguridad.
    * @param group grupo del catálogo
    * @returns `true` si alguno de sus artefactos es de seguridad
@@ -260,12 +320,14 @@ export class DependencyStep {
   /**
    * Indica si la casilla de un grupo está bloqueada.
    * @param group grupo del catálogo
-   * @returns `true` para los de base de datos, los del modelo, los que traen
-   *   librerías de seguridad y, sin base de desarrollo, los que la necesitan
+   * @returns `true` para los de base de datos, de contenedores, del modelo,
+   *   los que traen librerías de seguridad y, sin base de desarrollo, los
+   *   que la necesitan
    */
   protected isLocked(group: DependencyGroup): boolean {
     return (
       group.category === 'DATABASE' ||
+      this.isContainerGroup(group) ||
       this.isModelGroup(group) ||
       this.hasSecurityArtifacts(group) ||
       (group.requiresDatabase && !this.hasDatabase())
@@ -275,12 +337,16 @@ export class DependencyStep {
   /**
    * Indica si un grupo entra en el proyecto.
    * @param group grupo del catálogo
-   * @returns los drivers, si son de una base elegida; los del modelo, siempre;
-   *   los demás, si están marcados y no bloqueados
+   * @returns los drivers, si son de una base elegida; los de contenedores,
+   *   si aplican; los del modelo, siempre; los demás, si están marcados y
+   *   no bloqueados
    */
   protected isChecked(group: DependencyGroup): boolean {
     if (group.category === 'DATABASE') {
       return this.driverGroupIds().includes(group.id);
+    }
+    if (this.isContainerGroup(group)) {
+      return this.containerGroupIds().includes(group.id);
     }
     if (this.isModelGroup(group)) {
       return true;
@@ -299,6 +365,9 @@ export class DependencyStep {
         ? 'Incluido por la base de datos elegida.'
         : 'Se agrega al elegir este motor en «Bases de datos».';
     }
+    if (this.isContainerGroup(group)) {
+      return this.containerReason(group);
+    }
     if (this.isModelGroup(group)) {
       return 'Incluido por el modelo: lo necesitan sus entidades o sus validaciones.';
     }
@@ -306,6 +375,26 @@ export class DependencyStep {
       return 'Trae librerías de seguridad: se eligen en «Seguridad».';
     }
     return group.requiresDatabase && !this.hasDatabase() ? 'Necesita una base de datos de desarrollo.' : null;
+  }
+
+  /**
+   * Motivo de un grupo de contenedores, según aplique o no.
+   * @param group grupo de Docker Compose o de Testcontainers
+   * @returns la explicación
+   */
+  private containerReason(group: DependencyGroup): string {
+    const compose = group.id === this.containerGroups()?.dockerComposeGroupId;
+    if (!this.containerGroupIds().includes(group.id)) {
+      return compose
+        ? 'Se agrega al elegir Docker o Podman en «Proyecto» con una base de desarrollo con servidor.'
+        : 'Se agrega al elegir Docker o Podman en «Proyecto» con una base de pruebas con servidor.';
+    }
+    if (compose) {
+      return 'Incluido por Docker o Podman: levanta la base de desarrollo al ejecutar en desarrollo.';
+    }
+    const module = this.testcontainersModule();
+    return 'Incluido por Docker o Podman: las pruebas de integración levantan la base de pruebas en un contenedor'
+      + (module ? `; agrega también ${module}.` : '.');
   }
 
   /**

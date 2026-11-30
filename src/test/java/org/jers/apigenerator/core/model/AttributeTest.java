@@ -57,4 +57,35 @@ class AttributeTest {
         assertThat(derived.effectiveColumnName()).isEqualTo("fecha_nacimiento");
         assertThat(written.effectiveColumnName()).isEqualTo("nacimiento");
     }
+
+    @Test
+    void withoutSqlTypeTheAttributeUsesTheEngineDefault() {
+        assertThat(TestModels.attribute("a-1", "nombre", ScalarType.STRING, true).sqlType()).isNull();
+    }
+
+    @Test
+    void theSqlTypeIsStrippedAndBlankMeansTheDefault() {
+        AttributeType type = AttributeType.of(ScalarType.STRING);
+
+        assertThat(new Attribute("a-1", "bio", null, type, false, false, null, " text ").sqlType()).isEqualTo("text");
+        assertThat(new Attribute("a-1", "bio", null, type, false, false, null, "  ").sqlType()).isNull();
+    }
+
+    @Test
+    void anEnumNeverHasASqlType() {
+        Attribute attribute = new Attribute("a-1", "estado", null, new AttributeType(null, "enum-estado"), false,
+                false, null, "varchar({length})");
+
+        assertThat(attribute.sqlType()).isNull();
+    }
+
+    @Test
+    void withSqlTypeKeepsTheRestOfTheAttribute() {
+        Attribute original = TestModels.attribute("a-1", "nombre", ScalarType.STRING, true);
+
+        Attribute changed = original.withSqlType("text");
+
+        assertThat(changed.sqlType()).isEqualTo("text");
+        assertThat(changed.withSqlType(null)).isEqualTo(original);
+    }
 }

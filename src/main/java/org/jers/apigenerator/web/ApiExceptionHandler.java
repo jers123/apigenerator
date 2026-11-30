@@ -5,6 +5,7 @@ import org.jers.apigenerator.core.catalog.DuplicateDependencyGroupException;
 import org.jers.apigenerator.core.common.DomainValidationException;
 import org.jers.apigenerator.core.database.DatabaseEngineNotFoundException;
 import org.jers.apigenerator.core.database.DuplicateDatabaseEngineException;
+import org.jers.apigenerator.core.draft.ProjectDraftNotFoundException;
 import org.jers.apigenerator.core.security.DuplicateIdentityProviderException;
 import org.jers.apigenerator.core.security.DuplicateSecurityMechanismException;
 import org.jers.apigenerator.core.security.IdentityProviderNotFoundException;
@@ -188,6 +189,19 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     public ProblemDetail handleDuplicateProvider(final DuplicateIdentityProviderException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
         problem.setTitle("Proveedor de identidad repetido");
+        return problem;
+    }
+
+    /**
+     * Responde 404 cuando el borrador de proyecto pedido no existe.
+     *
+     * @param ex excepción con el id buscado
+     * @return detalle del problema
+     */
+    @ExceptionHandler(ProjectDraftNotFoundException.class)
+    public ProblemDetail handleDraftNotFound(final ProjectDraftNotFoundException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
+        problem.setTitle("Proyecto guardado no encontrado");
         return problem;
     }
 

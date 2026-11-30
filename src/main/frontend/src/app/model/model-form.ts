@@ -1,5 +1,5 @@
 import { FormArray, FormControl, FormGroup } from "@angular/forms";
-import { Attribute, AttributeConstraints, AuditFields, CARDINALITIES, Cardinality, DomainModel, EMPTY_DOMAIN_MODEL, Entity, ID_GENERATIONS, IdGeneration, IdGenerationOption, IdPlacement, Relation, SCALAR_TYPES, ScalarType, ScalarTypeOption, Superclass, TemporalRule } from "./model.models";
+import { Attribute, AttributeConstraints, AuditFields, CARDINALITIES, Cardinality, DomainModel, EMPTY_DOMAIN_MODEL, Entity, ID_GENERATIONS, IdGeneration, IdGenerationOption, IdPlacement, IdSettings, Relation, SCALAR_TYPES, ScalarType, ScalarTypeOption, Superclass, TemporalRule } from "./model.models";
 
 /** Tipo de elemento del modelo que lleva id interno. */
 export type ModelElementKind = 'superclass' | 'entity' | 'attribute' | 'relation';
@@ -30,21 +30,29 @@ export const ID_TYPES: readonly ScalarTypeOption[] = SCALAR_TYPES.filter((type) 
 
 /** Qué grupos de restricciones admite un tipo; igual que `ScalarType.accepts*` del backend. */
 export interface ConstraintRules {
-  /** Longitud, patrón y email: solo textos. */
+  /** Longitud mínima y máxima: textos y `byte[]`. */
+  readonly length: boolean;
+  /** Patrón y email: solo textos. */
   readonly text: boolean;
   /** Mínimo y máximo: enteros y decimales. */
   readonly range: boolean;
   /** Dígitos enteros y decimales: solo `BigDecimal`. */
   readonly digits: boolean;
-  /** Pasado o futuro: fechas e instantes. */
+  /** Pasado o futuro: fechas, instantes y años. */
   readonly temporal: boolean;
+}
+
+/** Campo del tipo SQL tal como se envía a la API: solo está si hay uno elegido. */
+interface SqlTypeField {
+  /** Plantilla del tipo SQL elegido. */
+  readonly sqlType?: string;
 }
 
 /** Formulario de las restricciones de un atributo. */
 export type ConstraintsForm = FormGroup<{
-  /** Longitud mínima de un texto. */
+  /** Longitud mínima de un texto o de unos bytes. */
   minLength: FormControl<number | null>;
-  /** Longitud máxima de un texto. */
+  /** Longitud máxima de un texto o de unos bytes. */
   maxLength: FormControl<number | null>;
   /** Valor mínimo de un número. */
   min: FormControl<number | null>;
@@ -72,6 +80,8 @@ export type AttributeForm = FormGroup<{
   columnName: FormControl<string>;
   /** Tipo simple. */
   type: FormControl<ScalarType>;
+  /** Tipo SQL elegido; `null` usa el predeterminado del motor. */
+  sqlType: FormControl<string | null>;
   /** Si es obligatorio. */
   required: FormControl<boolean>;
   /** Si su valor no se puede repetir. */
@@ -140,6 +150,8 @@ export type IdSettingsForm = FormGroup<{
   generation: FormControl<IdGeneration>;
   /** Dónde se declaran el id y la auditoría. */
   placement: FormControl<IdPlacement>;
+  /** Tipo SQL de la columna del id; `null` usa el predeterminado del motor. */
+  sqlType: FormControl<string | null>;
 }>;
 
 /** Formulario de la auditoría. */
@@ -193,6 +205,7 @@ export function newElementId(kind: ModelElementKind): string {
 export function constraintRules(type: ScalarType): ConstraintRules {
   const family = SCALAR_TYPES.find((option) => option.value === type)?.family;
   return {
+    length: family === 'TEXT' || family === 'BINARY',
     text: family === 'TEXT',
     range: family === 'INTEGRAL' || family === 'DECIMAL' || family === 'FLOATING',
     digits: family === 'DECIMAL',
@@ -250,6 +263,7 @@ export function attributeForm(attribute?: Attribute): AttributeForm {
     name: new FormControl(attribute?.name ?? '', { nonNullable: true }),
     columnName: new FormControl(attribute?.columnName ?? '', { nonNullable: true }),
     type: new FormControl<ScalarType>(attribute?.type.scalar ?? 'STRING', { nonNullable: true }),
+    sqlType: new FormControl<string | null>(attribute?.sqlType ?? null),
     required: new FormControl(attribute?.required ?? false, { nonNullable: true }),
     unique: new FormControl(attribute?.unique ?? false, { nonNullable: true }),
     constraints: constraintsForm(attribute?.constraints),
@@ -319,6 +333,7 @@ export function modelForm(model: DomainModel = EMPTY_DOMAIN_MODEL): ModelForm {
       type: new FormControl<ScalarType>(model.idSettings.type, { nonNullable: true }),
       generation: new FormControl<IdGeneration>(model.idSettings.generation, { nonNullable: true }),
       placement: new FormControl<IdPlacement>(model.idSettings.placement, { nonNullable: true }),
+      sqlType: new FormControl<string | null>(model.idSettings.sqlType ?? null),
     }),
     audit: new FormGroup({
       createdAt: new FormControl(model.audit.createdAt, { nonNullable: true }),
@@ -333,19 +348,32 @@ export function modelForm(model: DomainModel = EMPTY_DOMAIN_MODEL): ModelForm {
 
 /**
  * Convierte el formulario en el modelo que espera la API: recorta los
- * nombres y deja `null` los textos opcionales vacíos.
+ * nombres, deja `null` los textos opcionales vacíos y solo envía los tipos
+ * SQL elegidos.
  * @param form formulario del modelo
  * @returns modelo listo para validar o planificar
  */
 export function toDomainModel(form: ModelForm): DomainModel {
   const value = form.getRawValue();
+  const { type, generation, placement, sqlType } = value.idSettings;
+  const idSettings: IdSettings = { type, generation, placement, ...withSqlType(sqlType) };
   const audit: AuditFields = { createdAt: value.audit.createdAt, updatedAt: value.audit.updatedAt };
   return {
-    idSettings: { ...value.idSettings },
+    idSettings,
     audit,
     superclasses: value.superclasses.map(toSuperclass),
     entities: value.entities.map(toEntity),
   };
+}
+
+/**
+ * Campo del tipo SQL, solo si hay uno elegido; así un modelo sin tipos SQL
+ * se envía y se guarda igual que antes.
+ * @param sqlType plantilla elegida, o `null`
+ * @returns `{ sqlType }`, o un objeto vacío
+ */
+function withSqlType(sqlType: string | null): SqlTypeField {
+  return sqlType === null ? {} : { sqlType };
 }
 
 /**
@@ -415,6 +443,7 @@ function toAttribute(value: AttributeFormValue): Attribute {
       email: c.email,
       temporal: c.temporal,
     },
+    ...withSqlType(value.sqlType),
   };
 }
 
@@ -437,6 +466,31 @@ function toRelation(value: RelationFormValue): Relation {
 }
 
 // ── Edición ──────────────────────────────────────────────────────────
+
+/**
+ * Copia en el formulario los tipos SQL de un modelo ajustado a otro motor:
+ * el del id y el de cada atributo, por su id interno. Lo demás no cambia.
+ * @param form formulario del modelo
+ * @param model modelo ajustado, con los mismos ids internos
+ */
+export function applySqlTypes(form: ModelForm, model: DomainModel): void {
+  form.controls.idSettings.controls.sqlType.setValue(model.idSettings.sqlType ?? null);
+  const fitted = new Map<string, string | null>(
+    [...model.superclasses.flatMap((superclass) => superclass.attributes),
+      ...model.entities.flatMap((entity) => entity.attributes)]
+      .map((attribute) => [attribute.id, attribute.sqlType ?? null]),
+  );
+  const attributes = [
+    ...form.controls.superclasses.controls.flatMap((superclass) => superclass.controls.attributes.controls),
+    ...form.controls.entities.controls.flatMap((entity) => entity.controls.attributes.controls),
+  ];
+  for (const attribute of attributes) {
+    const id = attribute.controls.id.value;
+    if (fitted.has(id)) {
+      attribute.controls.sqlType.setValue(fitted.get(id) ?? null);
+    }
+  }
+}
 
 /**
  * Agrega una entidad nueva al final.
@@ -577,9 +631,11 @@ export function addRelation(entity: EntityForm, targetEntityId = ''): RelationFo
 export function clearUnsupportedConstraints(attribute: AttributeForm): void {
   const rules = constraintRules(attribute.controls.type.value);
   const c = attribute.controls.constraints.controls;
-  if (!rules.text) {
+  if (!rules.length) {
     c.minLength.setValue(null);
     c.maxLength.setValue(null);
+  }
+  if (!rules.text) {
     c.pattern.setValue('');
     c.email.setValue(false);
   }

@@ -1,16 +1,27 @@
 /** Tipo simple de un atributo (espejo de `ScalarType`). */
 export type ScalarType =
   | 'STRING'
+  | 'TEXT'
   | 'INTEGER'
   | 'LONG'
+  | 'SHORT'
+  | 'BYTE'
+  | 'BIG_INTEGER'
   | 'BIG_DECIMAL'
   | 'DOUBLE'
+  | 'FLOAT'
   | 'BOOLEAN'
   | 'LOCAL_DATE'
   | 'LOCAL_DATE_TIME'
   | 'LOCAL_TIME'
+  | 'OFFSET_DATE_TIME'
+  | 'ZONED_DATE_TIME'
+  | 'OFFSET_TIME'
   | 'INSTANT'
-  | 'UUID';
+  | 'YEAR'
+  | 'DURATION'
+  | 'UUID'
+  | 'BYTES';
 
 /** Familia de un tipo simple; decide qué restricciones admite (espejo de `ScalarType.Family`). */
 export type ScalarFamily =
@@ -21,7 +32,9 @@ export type ScalarFamily =
   | 'BOOLEAN'
   | 'TEMPORAL'
   | 'TIME'
-  | 'IDENTIFIER';
+  | 'DURATION'
+  | 'IDENTIFIER'
+  | 'BINARY';
 
 /** Opción de tipo simple para los formularios. */
 export interface ScalarTypeOption {
@@ -38,16 +51,27 @@ export interface ScalarTypeOption {
 /** Tipos simples en el orden del backend. */
 export const SCALAR_TYPES: readonly ScalarTypeOption[] = [
   { value: 'STRING', label: 'String', family: 'TEXT', idCapable: true },
+  { value: 'TEXT', label: 'String (texto largo)', family: 'TEXT', idCapable: false },
   { value: 'INTEGER', label: 'Integer', family: 'INTEGRAL', idCapable: true },
   { value: 'LONG', label: 'Long', family: 'INTEGRAL', idCapable: true },
+  { value: 'SHORT', label: 'Short', family: 'INTEGRAL', idCapable: true },
+  { value: 'BYTE', label: 'Byte', family: 'INTEGRAL', idCapable: false },
+  { value: 'BIG_INTEGER', label: 'BigInteger', family: 'INTEGRAL', idCapable: false },
   { value: 'BIG_DECIMAL', label: 'BigDecimal', family: 'DECIMAL', idCapable: false },
   { value: 'DOUBLE', label: 'Double', family: 'FLOATING', idCapable: false },
+  { value: 'FLOAT', label: 'Float', family: 'FLOATING', idCapable: false },
   { value: 'BOOLEAN', label: 'Boolean', family: 'BOOLEAN', idCapable: false },
   { value: 'LOCAL_DATE', label: 'LocalDate', family: 'TEMPORAL', idCapable: false },
   { value: 'LOCAL_DATE_TIME', label: 'LocalDateTime', family: 'TEMPORAL', idCapable: false },
   { value: 'LOCAL_TIME', label: 'LocalTime', family: 'TIME', idCapable: false },
+  { value: 'OFFSET_DATE_TIME', label: 'OffsetDateTime', family: 'TEMPORAL', idCapable: false },
+  { value: 'ZONED_DATE_TIME', label: 'ZonedDateTime', family: 'TEMPORAL', idCapable: false },
+  { value: 'OFFSET_TIME', label: 'OffsetTime', family: 'TIME', idCapable: false },
   { value: 'INSTANT', label: 'Instant', family: 'TEMPORAL', idCapable: false },
+  { value: 'YEAR', label: 'Year', family: 'TEMPORAL', idCapable: false },
+  { value: 'DURATION', label: 'Duration', family: 'DURATION', idCapable: false },
   { value: 'UUID', label: 'UUID', family: 'IDENTIFIER', idCapable: true },
+  { value: 'BYTES', label: 'byte[]', family: 'BINARY', idCapable: false },
 ];
 
 /** Cómo se genera el id (espejo de `IdGeneration`). */
@@ -67,13 +91,18 @@ export interface IdGenerationOption {
 
 /** Estrategias de id en el orden del backend. */
 export const ID_GENERATIONS: readonly IdGenerationOption[] = [
-  { value: 'IDENTITY', label: 'Autoincremento (IDENTITY)', compatibleTypes: ['INTEGER', 'LONG'], needsSequences: false },
-  { value: 'SEQUENCE', label: 'Secuencia', compatibleTypes: ['INTEGER', 'LONG'], needsSequences: true },
+  {
+    value: 'IDENTITY',
+    label: 'Autoincremento (IDENTITY)',
+    compatibleTypes: ['INTEGER', 'LONG', 'SHORT'],
+    needsSequences: false,
+  },
+  { value: 'SEQUENCE', label: 'Secuencia', compatibleTypes: ['INTEGER', 'LONG', 'SHORT'], needsSequences: true },
   { value: 'UUID', label: 'UUID generado', compatibleTypes: ['UUID', 'STRING'], needsSequences: false },
   {
     value: 'ASSIGNED',
     label: 'Asignado por la aplicación',
-    compatibleTypes: ['STRING', 'INTEGER', 'LONG', 'UUID'],
+    compatibleTypes: ['STRING', 'INTEGER', 'LONG', 'SHORT', 'UUID'],
     needsSequences: false,
   },
 ];
@@ -145,9 +174,9 @@ export interface AttributeType {
 
 /** Restricciones de un atributo; cada una es opcional (espejo de `AttributeConstraints`). */
 export interface AttributeConstraints {
-  /** Longitud mínima de un texto. */
+  /** Longitud mínima de un texto o de unos bytes. */
   readonly minLength: number | null;
-  /** Longitud máxima de un texto. */
+  /** Longitud máxima de un texto o de unos bytes. */
   readonly maxLength: number | null;
   /** Valor mínimo de un número. */
   readonly min: number | null;
@@ -181,6 +210,11 @@ export interface Attribute {
   readonly unique: boolean;
   /** Restricciones. */
   readonly constraints: AttributeConstraints;
+  /**
+   * Plantilla del tipo SQL elegido en el motor de desarrollo. Sin ella (o
+   * en `null`), la columna usa el predeterminado de su tipo Java.
+   */
+  readonly sqlType?: string | null;
 }
 
 /** Relación de una entidad con otra (espejo de `Relation`). */
@@ -251,6 +285,11 @@ export interface IdSettings {
   readonly generation: IdGeneration;
   /** Dónde se declaran el id y la auditoría. */
   readonly placement: IdPlacement;
+  /**
+   * Plantilla del tipo SQL de la columna del id en el motor de desarrollo.
+   * Sin ella (o en `null`), usa el predeterminado de su tipo Java.
+   */
+  readonly sqlType?: string | null;
 }
 
 /** Modelo de dominio completo (espejo de `DomainModel`). */
@@ -286,6 +325,14 @@ export interface ModelIssue {
   readonly location: string;
   /** Explicación. */
   readonly message: string;
+}
+
+/** Respuesta de `POST /api/v1/models/fit` (espejo de `SqlTypeFit`). */
+export interface SqlTypeFit {
+  /** Modelo con los tipos SQL ajustados al motor. */
+  readonly model: DomainModel;
+  /** Un aviso por cada tipo SQL que cambió. */
+  readonly changes: readonly ModelIssue[];
 }
 
 /** Lado inverso de una relación bidireccional (espejo de `InverseRelation`). */
@@ -358,4 +405,28 @@ export interface ModelDependencyGroups {
   readonly persistenceGroupId: string;
   /** Grupo de validación: entra si algo es obligatorio o tiene restricciones. */
   readonly validationGroupId: string;
+}
+
+/** Tabla o clase de un diagrama con su elemento del modelo (espejo de `DiagramNode`). */
+export interface DiagramNode {
+  /** Identificador en el texto Mermaid, por ejemplo `cliente`. */
+  readonly name: string;
+  /** Id interno de la entidad o superclase. */
+  readonly elementId: string;
+}
+
+/** Diagrama en texto Mermaid (espejo de `Diagram`). */
+export interface Diagram {
+  /** Texto Mermaid, listo para dibujar. */
+  readonly source: string;
+  /** Tablas o clases, en el orden en que aparecen. */
+  readonly nodes: readonly DiagramNode[];
+}
+
+/** Respuesta de `POST /api/v1/models/diagrams` (espejo de `ModelDiagrams`). */
+export interface ModelDiagrams {
+  /** Diagrama entidad‑relación con los tipos del motor, o `null` sin motor. */
+  readonly er: Diagram | null;
+  /** Diagrama de clases con los tipos Java. */
+  readonly classes: Diagram;
 }

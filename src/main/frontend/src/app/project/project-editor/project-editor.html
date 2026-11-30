@@ -1,0 +1,36 @@
+@if (loadError(); as message) {
+<p class="error" role="alert" data-testid="load-error">{{ message }}</p>
+<a matButton routerLink="/projects">Volver a Proyectos</a>
+} @else if (current()) {
+<div class="bar">
+  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="name">
+    <mat-label>Nombre del proyecto guardado</mat-label>
+    <input matInput [formControl]="name" data-testid="draft-name" />
+    <mat-error>Obligatorio</mat-error>
+  </mat-form-field>
+  <button matButton="filled" type="button" (click)="save()" [disabled]="saving()" data-testid="save">Guardar</button>
+  <span class="status" [class.status--dirty]="dirty()" data-testid="status">{{ status() }}</span>
+</div>
+
+@if (saveError(); as message) {
+<p class="error" role="alert" data-testid="save-error">{{ message }}</p>
+}
+
+@if (discarded().length > 0) {
+<div class="notice" role="status" data-testid="discarded">
+  <p class="notice-title">Se quitó lo que ya no existe en los catálogos:</p>
+  <ul>
+    @for (item of discarded(); track item) {
+    <li>{{ item }}</li>
+    }
+  </ul>
+  <button matButton type="button" (click)="discarded.set([])" data-testid="discarded-ok">Entendido</button>
+</div>
+}
+
+@for (project of opened(); track project) {
+<app-project-wizard [form]="project.form" />
+}
+} @else {
+<mat-progress-bar mode="indeterminate" />
+}

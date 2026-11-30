@@ -98,7 +98,7 @@ public final class ModelValidator {
         ScalarType type = settings.type();
         if (!type.isIdCapable()) {
             issues.error(null, ID_LOCATION, "El tipo " + type.getJavaType()
-                    + " no puede ser id: use Long, Integer, UUID o String");
+                    + " no puede ser id: use Long, Integer, Short, UUID o String");
         } else if (!settings.generation().accepts(type)) {
             String compatible = settings.generation().getCompatibleTypes().stream()
                     .map(ScalarType::getJavaType).sorted().collect(Collectors.joining(" o "));
@@ -491,7 +491,9 @@ public final class ModelValidator {
     }
 
     /**
-     * Revisa que las restricciones sean compatibles con el tipo y coherentes entre sí.
+     * Revisa que las restricciones sean compatibles con el tipo y coherentes
+     * entre sí. La longitud vale para textos y datos binarios; el patrón y el
+     * email, solo para textos.
      *
      * @param attribute atributo
      * @param type      tipo simple del atributo
@@ -502,10 +504,12 @@ public final class ModelValidator {
                                          final Issues issues) {
         AttributeConstraints c = attribute.constraints();
         String id = attribute.id();
-        boolean textRules = c.minLength() != null || c.maxLength() != null || c.pattern() != null || c.email();
-        if (textRules && !type.acceptsTextRules()) {
-            issues.error(id, location, "La longitud, el patrón y el email solo aplican a textos, no a "
+        if ((c.minLength() != null || c.maxLength() != null) && !type.acceptsLength()) {
+            issues.error(id, location, "La longitud mínima y máxima solo aplican a textos y a byte[], no a "
                     + type.getJavaType());
+        }
+        if ((c.pattern() != null || c.email()) && !type.acceptsTextRules()) {
+            issues.error(id, location, "El patrón y el email solo aplican a textos, no a " + type.getJavaType());
         }
         if ((c.min() != null || c.max() != null) && !type.acceptsRange()) {
             issues.error(id, location, "El mínimo y el máximo solo aplican a números, no a " + type.getJavaType());
@@ -514,7 +518,8 @@ public final class ModelValidator {
             issues.error(id, location, "Los dígitos enteros y decimales solo aplican a BigDecimal");
         }
         if (c.temporal() != null && !type.acceptsTemporalRule()) {
-            issues.error(id, location, "Pasado o futuro solo aplica a fechas e instantes, no a " + type.getJavaType());
+            issues.error(id, location, "Pasado o futuro solo aplica a fechas, instantes y años, no a "
+                    + type.getJavaType());
         }
         checkCoherence(c, type, id, location, issues);
     }

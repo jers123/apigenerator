@@ -7,12 +7,17 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { map, startWith, switchMap } from 'rxjs';
+import { SCALAR_TYPES_ALPHABETICAL } from '../../database/engine-admin/engine-form';
 import { addAttribute, AttributeForm, clearUnsupportedConstraints, constraintRules, ConstraintRules } from '../../model/model-form';
 import { ModelIssue, SCALAR_TYPES, TEMPORAL_RULES } from '../../model/model.models';
+import { DatabaseEngine } from '../../database/database.models';
+import { chosenKey, chosenLabel, findChoice, SqlTypeGroup, sqlTypeGroups } from '../../model/sql-type-choices';
 
 /**
  * Tabla editable de los atributos de una entidad o superclase. Cada fila se
- * expande para editar las restricciones que admite su tipo.
+ * expande para editar las restricciones que admite su tipo. Con base de
+ * desarrollo, el tipo se elige entre los tipos SQL del motor, agrupados por
+ * tipo Java; sin ella, entre los tipos Java en orden alfabético.
  */
 @Component({
   imports: [ReactiveFormsModule, MatButtonModule, MatCheckboxModule, MatFormFieldModule, MatInputModule, MatSelectModule],
@@ -31,11 +36,17 @@ export class AttributeTable {
   /** Problemas del modelo; la tabla muestra los de sus atributos. */
   readonly issues = input<readonly ModelIssue[]>([]);
 
-  /** Tipos simples que se ofrecen. */
-  protected readonly types = SCALAR_TYPES;
+  /** Motor de la base de desarrollo, o `null` si el proyecto no tiene. */
+  readonly engine = input<DatabaseEngine | null>(null);
+
+  /** Tipos Java que se ofrecen sin base de desarrollo, en orden alfabético. */
+  protected readonly types = SCALAR_TYPES_ALPHABETICAL;
 
   /** Restricciones de tiempo que se ofrecen. */
   protected readonly temporalRules = TEMPORAL_RULES;
+
+  /** Tipos SQL del motor, agrupados por tipo Java. */
+  protected readonly groups = computed<readonly SqlTypeGroup[]>(() => sqlTypeGroups(this.engine()));
 
   /** Valor de la lista; se actualiza con cada cambio. */
   private readonly state = toSignal(
@@ -90,11 +101,48 @@ export class AttributeTable {
   }
 
   /**
-   * Al cambiar el tipo, quita las restricciones que el nuevo no admite.
+   * Al cambiar el tipo Java, sin base de desarrollo, quita el tipo SQL y
+   * las restricciones que el nuevo no admite.
    * @param attribute fila del atributo
    */
   protected changeType(attribute: AttributeForm): void {
+    attribute.controls.sqlType.setValue(null);
     clearUnsupportedConstraints(attribute);
+  }
+
+  /**
+   * Al elegir un tipo SQL, el atributo toma su tipo Java y guarda la
+   * plantilla, también si es la predeterminada; luego quita las
+   * restricciones que el tipo no admite.
+   * @param attribute fila del atributo
+   * @param key clave de la opción elegida
+   */
+  protected chooseSqlType(attribute: AttributeForm, key: string): void {
+    const choice = findChoice(this.groups(), key);
+    if (!choice) {
+      return;
+    }
+    attribute.controls.type.setValue(choice.javaType);
+    attribute.controls.sqlType.setValue(choice.template);
+    clearUnsupportedConstraints(attribute);
+  }
+
+  /**
+   * Opción que usa un atributo, para marcarla en la lista.
+   * @param attribute fila del atributo
+   * @returns su clave; sin tipo SQL elegido, la del predeterminado
+   */
+  protected keyOf(attribute: AttributeForm): string | null {
+    return chosenKey(this.engine(), attribute.controls.type.value, attribute.controls.sqlType.value);
+  }
+
+  /**
+   * Texto del selector cerrado.
+   * @param attribute fila del atributo
+   * @returns por ejemplo `varchar({length}) - (String)`
+   */
+  protected triggerOf(attribute: AttributeForm): string {
+    return chosenLabel(this.engine(), attribute.controls.type.value, attribute.controls.sqlType.value);
   }
 
   /**
@@ -112,7 +160,16 @@ export class AttributeTable {
    * @returns `true` si admite al menos uno
    */
   protected acceptsAny(rules: ConstraintRules): boolean {
-    return rules.text || rules.range || rules.digits || rules.temporal;
+    return rules.length || rules.text || rules.range || rules.digits || rules.temporal;
+  }
+
+  /**
+   * Unidad de la longitud de un atributo.
+   * @param attribute fila del atributo
+   * @returns `bytes` para `byte[]`; `car.` para textos
+   */
+  protected lengthUnit(attribute: AttributeForm): string {
+    return attribute.controls.type.value === 'BYTES' ? 'bytes' : 'car.';
   }
 
   /**
@@ -149,12 +206,13 @@ export class AttributeTable {
    */
   protected summaryOf(attribute: AttributeForm): string {
     const c = attribute.controls.constraints.getRawValue();
+    const unit = this.lengthUnit(attribute);
     const parts: string[] = [];
     if (c.minLength !== null) {
-      parts.push(`mín. ${c.minLength} car.`);
+      parts.push(`mín. ${c.minLength} ${unit}`);
     }
     if (c.maxLength !== null) {
-      parts.push(`máx. ${c.maxLength} car.`);
+      parts.push(`máx. ${c.maxLength} ${unit}`);
     }
     if (c.min !== null) {
       parts.push(`≥ ${c.min}`);

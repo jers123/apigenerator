@@ -2,6 +2,7 @@ import { TestBed } from "@angular/core/testing";
 import { ConnectionFields } from "./connection-fields";
 import { ConnectionForm, projectForm, setConnectionEnabled } from "../project-form";
 import { DatabaseEngine } from "../../database/database.models";
+import { DriverSupport } from "../../database/driver-support";
 
 describe('ConnectionFields', () => {
   const postgresql: DatabaseEngine = {
@@ -22,21 +23,29 @@ describe('ConnectionFields', () => {
     return connection;
   }
 
-  /** Crea el componente con sus tres inputs obligatorios. */
-  async function render(connection: ConnectionForm) {
+  /** Crea el componente con sus tres inputs obligatorios y, si se dan, el modo y los drivers. */
+  async function render(connection: ConnectionForm, reactive = false,
+                        supports: ReadonlyMap<string, DriverSupport> | null = null) {
     const fixture = TestBed.createComponent(ConnectionFields);
     fixture.componentRef.setInput('connection', connection);
     fixture.componentRef.setInput('engines', [postgresql, h2]);
     fixture.componentRef.setInput('testIdPrefix', 'database');
+    fixture.componentRef.setInput('reactive', reactive);
+    fixture.componentRef.setInput('supports', supports);
     await fixture.whenStable();
     return fixture;
   }
 
   const page = (fixture: { nativeElement: unknown }) => fixture.nativeElement as HTMLElement;
 
-  async function chooseEngine(fixture: { whenStable(): Promise<unknown> }, label: string): Promise<void> {
+  async function openEngines(fixture: { whenStable(): Promise<unknown> }): Promise<string[]> {
     document.querySelector<HTMLElement>('[data-testid="database-engine"] .mat-mdc-select-trigger')!.click();
     await fixture.whenStable();
+    return [...document.querySelectorAll('mat-option')].map((o) => o.textContent?.trim() ?? '');
+  }
+
+  async function chooseEngine(fixture: { whenStable(): Promise<unknown> }, label: string): Promise<void> {
+    await openEngines(fixture);
     [...document.querySelectorAll<HTMLElement>('mat-option')].find((o) => o.textContent?.includes(label))!.click();
     await fixture.whenStable();
   }
@@ -73,10 +82,26 @@ describe('ConnectionFields', () => {
   it('marca embebido en el nombre del motor dentro del selector', async () => {
     const fixture = await render(enabledConnection());
 
-    document.querySelector<HTMLElement>('[data-testid="database-engine"] .mat-mdc-select-trigger')!.click();
-    await fixture.whenStable();
+    expect(await openEngines(fixture)).toEqual(['PostgreSQL', 'H2 (embebida)']);
+  });
 
-    expect([...document.querySelectorAll('mat-option')].map((o) => o.textContent?.trim()))
-      .toEqual(['PostgreSQL', 'H2 (embebida)']);
+  it('indica en el selector lo que le falta al driver de cada motor para el proyecto', async () => {
+    const supports = new Map<string, DriverSupport>([
+      ['postgresql', { jdbc: true, r2dbc: false }],
+      ['h2', { jdbc: true, r2dbc: true }],
+    ]);
+
+    const reactive = await render(enabledConnection(), true, supports);
+    expect(await openEngines(reactive)).toEqual(['PostgreSQL · sin R2DBC', 'H2 (embebida)']);
+  });
+
+  it('en un proyecto no reactivo solo marca los motores sin JDBC', async () => {
+    const supports = new Map<string, DriverSupport>([
+      ['postgresql', { jdbc: true, r2dbc: false }],
+      ['h2', { jdbc: false, r2dbc: true }],
+    ]);
+
+    const fixture = await render(enabledConnection(), false, supports);
+    expect(await openEngines(fixture)).toEqual(['PostgreSQL', 'H2 (embebida) · sin JDBC']);
   });
 });

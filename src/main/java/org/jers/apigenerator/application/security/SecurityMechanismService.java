@@ -1,6 +1,7 @@
 package org.jers.apigenerator.application.security;
 
 import lombok.RequiredArgsConstructor;
+import org.jers.apigenerator.core.catalog.Dependency;
 import org.jers.apigenerator.core.common.DomainValidationException;
 import org.jers.apigenerator.core.security.SecurityCatalogRepository;
 import org.jers.apigenerator.core.security.SecurityMechanism;
@@ -10,7 +11,8 @@ import org.springframework.stereotype.Service;
 import java.util.List;
 
 /**
- * Casos de uso para administrar los métodos de seguridad: consultar, crear y editar.
+ * Casos de uso para administrar el catálogo de seguridad: las dependencias
+ * base y los métodos.
  */
 @Service
 @RequiredArgsConstructor
@@ -71,5 +73,29 @@ public class SecurityMechanismService {
         }
         repository.modify(catalog -> catalog.withMechanismReplaced(mechanism));
         return mechanism;
+    }
+
+    /**
+     * Devuelve las dependencias base, que entran con cualquier método.
+     *
+     * @return lista inmutable, en orden
+     */
+    public List<Dependency> base() {
+        return repository.catalog().base();
+    }
+
+    /**
+     * Reemplaza las dependencias base.
+     *
+     * @param base nuevas dependencias base
+     * @return las dependencias guardadas
+     * @throws DomainValidationException si está vacía o repite un artefacto
+     */
+    public List<Dependency> updateBase(final List<Dependency> base) {
+        if (base.isEmpty()) {
+            throw new DomainValidationException("La base de seguridad necesita al menos una dependencia, "
+                    + "como spring-boot-starter-security");
+        }
+        return repository.modify(catalog -> catalog.withBase(base)).base();
     }
 }

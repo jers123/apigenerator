@@ -1,0 +1,125 @@
+:host {
+  display: block;
+  padding-top: 12px;
+}
+
+.names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.names mat-form-field {
+  width: 240px;
+}
+
+.subtitle {
+  margin: 16px 0 6px;
+  font: var(--mat-sys-title-small);
+  color: var(--mat-sys-primary);
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) 150px minmax(150px, 1fr) minmax(140px, 1fr) 156px;
+  gap: 8px;
+  align-items: center;
+}
+
+.handler-row {
+  display: grid;
+  grid-template-columns: minmax(190px, 1fr) 96px minmax(170px, 1fr) minmax(220px, 2fr) 48px;
+  gap: 8px;
+  align-items: center;
+}
+
+.header {
+  font: var(--mat-sys-label-medium);
+  color: var(--mat-sys-on-surface-variant);
+  padding: 0 4px;
+}
+
+.item {
+  padding: 6px 4px;
+  border-radius: 8px;
+}
+
+.item + .item {
+  border-top: 1px solid var(--mat-sys-outline-variant);
+}
+
+.item.has-errors {
+  background: color-mix(in srgb, var(--mat-sys-error-container) 35%, transparent);
+}
+
+.item.off {
+  opacity: 0.6;
+}
+
+/* Miembro estándar de ProblemDetail que ocupa el lugar del nombre */
+.member {
+  padding-left: 4px;
+  font: var(--mat-sys-body-medium);
+}
+
+.kind,
+.status {
+  font: var(--mat-sys-body-medium);
+}
+
+.row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.row-actions button,
+.handler-row button {
+  min-width: 0;
+}
+
+.add-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.examples {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+}
+
+.example {
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+
+.example-title {
+  margin: 0 0 6px;
+  font: var(--mat-sys-label-large);
+}
+
+.example pre {
+  margin: 0;
+  font: 12px/1.4 ui-monospace, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.hint {
+  margin: 4px 0 0;
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.issue {
+  margin: 4px 0 0;
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-error);
+}
+
+.issue.warning {
+  color: var(--mat-sys-tertiary);
+}

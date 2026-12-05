@@ -1,6 +1,9 @@
 # Patrones de diseño de software con Java, Spring Boot y Angular
 
-> Documento 2 de 3. Compañeros: `01-arquitecturas-de-software.md` y `03-combinaciones-arquitectura-patrones.md`.
+<!-- resumen: Patrones GoF, empresariales, distribuidos, de integración y de Angular: cuándo usar cada uno, qué ya trae Spring y los antipatrones más comunes. -->
+<!-- categoría: Arquitectura y patrones -->
+
+> Documento 2 de 3. Compañeros: [01-arquitecturas-de-software.md](01-arquitecturas-de-software.md) y [03-combinaciones-arquitectura-patrones.md](03-combinaciones-arquitectura-patrones.md).
 > Código en inglés por convención; el resto en español.
 
 ---
@@ -311,6 +314,8 @@ public class GenerationSession {
 **Cuándo:** integrar una librería o servicio externo cuya interfaz no controlas.
 
 **Es el patrón que da nombre a la arquitectura hexagonal**: un adaptador driven implementa un puerto convirtiendo métodos agnósticos en llamadas tecnológicas concretas.
+
+Del lado driver ocurre lo mismo en sentido contrario: un `@RestController` y un `@Endpoint` SOAP son dos adaptadores que convierten peticiones de protocolos distintos (JSON por HTTP y sobres XML) en llamadas al mismo caso de uso. Ver [REST y SOAP en el mismo proyecto](rest-y-soap.md#5-rest-y-soap-en-el-mismo-proyecto).
 
 ```java
 // Puerto: lo define la aplicación, en SU vocabulario
@@ -1007,6 +1012,8 @@ Modelo de Leonard Richardson, popularizado por Fowler, para evaluar cuán RESTfu
 
 **La verdad del mercado:** la inmensa mayoría de APIs productivas viven en el **nivel 2**, y está bien. HATEOAS aporta valor real en APIs públicas de larga vida con clientes que no controlas; en una API interna entre tu Angular y tu Spring Boot, el coste suele superar al beneficio. Spring HATEOAS existe si lo necesitas.
 
+**¿Y SOAP?** El modelo no se le aplica. SOAP usa una sola URL y siempre `POST`, lo que en esta escala sería el nivel 0, pero no es un defecto: SOAP no busca la semántica de HTTP, su contrato es el WSDL y la operación la decide el cuerpo del mensaje. Ver [REST y SOAP en Spring Boot 4](rest-y-soap.md).
+
 ```java
 // Nivel 2 bien hecho, con versionado nativo de Spring Framework 7
 @RestController
@@ -1054,6 +1061,8 @@ class GlobalExceptionHandler {
 ```properties
 spring.mvc.problemdetails.enabled=true
 ```
+
+**En SOAP los errores no usan RFC 9457.** Viajan en un **SOAP Fault** (`faultcode`, `faultstring` y `detail`) con HTTP 500, y el `@RestControllerAdvice` no los atiende. Se arman en el adaptador SOAP con un `SoapFaultMappingExceptionResolver`, así las excepciones del dominio no dependen de Spring Web Services. Ver [Errores: SOAP Fault](rest-y-soap.md#46-errores-soap-fault).
 
 ---
 
@@ -1499,3 +1508,5 @@ Argumentos que se suelen dar y por qué no se sostienen hoy:
 - *Especificación de la arquitectura de software*. Revista TIA, Universidad Distrital Francisco José de Caldas, Vol. 11 No. 2, 2023, Bogotá. (Incluye la clasificación POSA en cuatro categorías.)
 - Calle Gallego, J. M. (2016). *Identificación de patrones de diseño para software científico a partir de esquemas preconceptuales*. Universidad Nacional de Colombia, Facultad de Minas, Medellín.
 - REICIS — *Revista Española de Innovación, Calidad e Ingeniería del Software*. ISSN 1885-4486.
+
+

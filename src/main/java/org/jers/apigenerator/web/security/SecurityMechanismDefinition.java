@@ -24,6 +24,9 @@ import java.util.Set;
  * @param conflictsWith     ids de los métodos con los que choca; omitida equivale a ninguno
  * @param dependencies      artefactos propios que agrega además de la base,
  *                          en orden; omitida o vacía equivale a ninguno
+ * @param soapSupported     si sirve para una API SOAP; omitido toma el valor
+ *                          de su tipo: {@code false} solo para el inicio de
+ *                          sesión en navegador
  */
 public record SecurityMechanismDefinition(
         @NotBlank String id,
@@ -34,7 +37,8 @@ public record SecurityMechanismDefinition(
         boolean requiresIssuer,
         boolean managesUsers,
         Set<@NotBlank String> conflictsWith,
-        List<@NotNull @Valid DependencyDefinition> dependencies) {
+        List<@NotNull @Valid DependencyDefinition> dependencies,
+        Boolean soapSupported) {
 
     /**
      * Convierte un método del núcleo.
@@ -52,7 +56,8 @@ public record SecurityMechanismDefinition(
                 mechanism.requiresIssuer(),
                 mechanism.managesUsers(),
                 mechanism.conflictsWith(),
-                mechanism.dependencies().stream().map(DependencyDefinition::from).toList());
+                mechanism.dependencies().stream().map(DependencyDefinition::from).toList(),
+                mechanism.soapSupported());
     }
 
     /**
@@ -63,8 +68,9 @@ public record SecurityMechanismDefinition(
      *         los datos no cumplen las reglas del método o de sus dependencias
      */
     public SecurityMechanism toDomain() {
+        boolean soap = soapSupported != null ? soapSupported : role != null && role.soapByDefault();
         return new SecurityMechanism(id, name, description, role,
                 dependencies == null ? List.of() : dependencies.stream().map(DependencyDefinition::toDomain).toList(),
-                reactiveSupported, requiresIssuer, managesUsers, conflictsWith);
+                reactiveSupported, requiresIssuer, managesUsers, conflictsWith, soap);
     }
 }

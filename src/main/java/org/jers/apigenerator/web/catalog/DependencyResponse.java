@@ -17,6 +17,7 @@ import org.jers.apigenerator.core.catalog.MavenScope;
  * @param mavenScope        ámbito en Maven, o {@code null} si no es librería
  * @param gradleScope       configuración en Gradle, o {@code null} si no es
  *                          librería
+ * @param gradlePluginId    id del plugin en Gradle, o {@code null}
  * @param includedByDefault si se incluye siempre que su grupo está activo
  * @param reactive          si pertenece a la pila reactiva
  * @param followsSpringBoot si su versión la fija el parent de Spring Boot
@@ -29,6 +30,7 @@ public record DependencyResponse(
         DependencyKind kind,
         MavenScope mavenScope,
         GradleScope gradleScope,
+        String gradlePluginId,
         boolean includedByDefault,
         boolean reactive,
         boolean followsSpringBoot) {
@@ -48,6 +50,7 @@ public record DependencyResponse(
                 dependency.kind(),
                 dependency.mavenScope(),
                 dependency.gradleScope(),
+                dependency.gradlePluginId(),
                 dependency.includedByDefault(),
                 dependency.reactive(),
                 dependency.followsSpringBootVersion());

@@ -7,9 +7,11 @@ import org.jers.apigenerator.core.model.AttributeType;
 import org.jers.apigenerator.core.model.Cardinality;
 import org.jers.apigenerator.core.model.DomainModel;
 import org.jers.apigenerator.core.model.Entity;
+import org.jers.apigenerator.core.model.EnumValue;
 import org.jers.apigenerator.core.model.IdGeneration;
 import org.jers.apigenerator.core.model.IdPlacement;
 import org.jers.apigenerator.core.model.IdSettings;
+import org.jers.apigenerator.core.model.ModelEnum;
 import org.jers.apigenerator.core.model.Relation;
 import org.jers.apigenerator.core.model.ScalarType;
 import org.jers.apigenerator.testsupport.InMemoryDatabaseEngineRepository;
@@ -46,6 +48,13 @@ class ErDiagramRendererTest {
 
 	private static DomainModel model(final Entity... entities) {
 		return new DomainModel(null, null, List.of(entities));
+	}
+
+	/** Pedido con un estado obligatorio que usa el enum dado. */
+	private static Entity orderWithStatus(final String enumId) {
+		return new Entity("e-pedido", "Pedido", null, null, null, List.of(
+				new Attribute("a-estado", "estado", null, new AttributeType(null, enumId), true, false, null)),
+				List.of());
 	}
 
 	@Test
@@ -144,13 +153,24 @@ class ErDiagramRendererTest {
 	}
 
 	@Test
-	void anEnumIsStoredWithTheDefaultTextTypeOfTheEngine() {
+	void anEnumIsATextColumnAsLongAsItsLongestValue() {
 		DatabaseEngine engine = ENGINE.withColumnTypes(Map.of(ScalarType.STRING, "nvarchar({length})"));
-		Entity order = new Entity("e-pedido", "Pedido", null, null, null, List.of(
-				new Attribute("a-estado", "estado", null, new AttributeType(null, "enum-estado"), true, false, null)),
-				List.of());
+		ModelEnum status = new ModelEnum("n-estado", "EstadoPedido", List.of(
+				new EnumValue("v-1", "PENDIENTE", null),
+				new EnumValue("v-2", "CANCELADO_CLIENTE", null)));
+		DomainModel model = new DomainModel(null, null, List.of(), List.of(orderWithStatus("n-estado")),
+				List.of(status));
 
-		assertThat(RENDERER.render(model(order), engine).source())
+		assertThat(RENDERER.render(model, engine).source())
+				.contains("        nvarchar(17) estado \"NOT NULL\"\n")
+				.doesNotContain("estado_pedido {");
+	}
+
+	@Test
+	void anEnumThatDoesNotExistUsesTheDefaultTextLength() {
+		DatabaseEngine engine = ENGINE.withColumnTypes(Map.of(ScalarType.STRING, "nvarchar({length})"));
+
+		assertThat(RENDERER.render(model(orderWithStatus("n-nada")), engine).source())
 				.contains("        nvarchar(255) estado \"NOT NULL\"\n");
 	}
 

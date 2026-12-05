@@ -45,7 +45,7 @@
 
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Java</mat-label>
-        <mat-select [formControl]="basics.javaVersion">
+        <mat-select [formControl]="basics.javaVersion" data-testid="java-version">
           @for (version of javaVersions; track version) {
           <mat-option [value]="version">{{ version }}</mat-option>
           }
@@ -64,6 +64,27 @@
       </mat-form-field>
 
       <mat-slide-toggle [formControl]="basics.reactive" data-testid="reactive">Reactivo (WebFlux / R2DBC)</mat-slide-toggle>
+
+      <div class="wide">
+        <p class="label">APIs</p>
+        <mat-button-toggle-group [formControl]="basics.apiStyle" aria-label="Forma de exponer las APIs"
+          data-testid="api-style">
+          @for (option of apiStyles; track option.value) {
+          <mat-button-toggle [value]="option.value" [disabled]="apiStyleLocked(option.value)"
+            [attr.data-testid]="'api-style-' + option.value">
+            {{ option.label }}
+          </mat-button-toggle>
+          }
+        </mat-button-toggle-group>
+        <p class="hint" data-testid="api-style-hint">{{ apiStyleDescription() }}</p>
+        @if (reactive()) {
+        <p class="hint" data-testid="api-style-reactive-locked">{{ reactiveSoapReason }}</p>
+        }
+        @if (apiStyleNotice(); as notice) {
+        <p class="warning" role="status" data-testid="api-style-notice">{{ notice }}</p>
+        }
+        <app-api-style-note context="PROJECT" [apiStyle]="basics.apiStyle.value" [reactive]="reactive()" />
+      </div>
 
       <div class="wide">
         <p class="label">Contenedores</p>
@@ -85,6 +106,8 @@
     @for (warning of driverWarnings(); track warning) {
     <p class="warning" role="alert" data-testid="reactive-driver-warning">{{ warning }}</p>
     }
+
+    <app-java-code-style [form]="project.controls.options.controls.codeStyle" [context]="codeStyleContext()" />
 
     <div class="actions">
       <button matButton="filled" matStepperNext type="button" (click)="project.controls.basics.markAllAsTouched()"
@@ -119,6 +142,7 @@
   <mat-step [stepControl]="project.controls.security" label="Seguridad">
     <app-security-step [form]="project.controls.security"
       [reactive]="project.controls.basics.controls.reactive.value"
+      [apiStyle]="project.controls.basics.controls.apiStyle.value"
       [artifactId]="project.controls.basics.controls.artifactId.value"
       (dependenciesChange)="securityDependencies.set($event)" />
 
@@ -132,6 +156,8 @@
   </mat-step>
 
   <mat-step label="Modelo" [completed]="modelValid()">
+    <app-api-style-note context="MODEL" [apiStyle]="project.controls.basics.controls.apiStyle.value" />
+
     <app-model-step [form]="project.controls.model" [enginesWithoutSequences]="enginesWithoutSequences()"
       [engineId]="developmentEngineId()" [engine]="developmentEngine()" [sqlTypeChanges]="sqlTypeChanges()"
       [artifactId]="project.controls.basics.controls.artifactId.value"
@@ -159,7 +185,11 @@
       [modelGroupIds]="modelGroupIds()"
       [containerGroups]="containerGroupIdsConfig()"
       [containerGroupIds]="containerDependencies().groupIds"
-      [testcontainersModule]="containerDependencies().testcontainersModule" />
+      [testcontainersModule]="containerDependencies().testcontainersModule"
+      [testGroups]="testGroupsConfig()"
+      [testGroupIds]="testGroupIds()"
+      [apiGroups]="apiGroupsConfig()"
+      [apiStyle]="project.controls.basics.controls.apiStyle.value" />
 
     <div class="actions">
       <button matButton matStepperPrevious type="button">Atrás</button>
@@ -184,6 +214,9 @@
         <p class="hint" data-testid="option-tests-locked">
           Activadas porque elegiste una base de datos de pruebas: la usan las pruebas de integración.
         </p>
+        }
+        @if (testsEnabled()) {
+        <app-test-style-options [form]="options.testStyle" [context]="testStyleContext()" />
         }
       </div>
 
@@ -233,6 +266,7 @@
             Verificar el código de estado de cada respuesta
           </mat-slide-toggle>
           <p class="hint">La autenticación de la colección sigue el método elegido en «Seguridad».</p>
+          <app-api-style-note context="POSTMAN" [apiStyle]="project.controls.basics.controls.apiStyle.value" />
         </div>
         }
       </div>

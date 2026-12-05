@@ -1,8 +1,8 @@
-import { DraftCatalogs, sanitizeDraftRequest } from "./draft-sanitizer";
 import { DatabaseEngine } from "../database/database.models";
 import { completeRequest } from "../project/project-form";
 import { ProjectRequest } from "../project/project.models";
 import { IdentityProviderDefinition, SecurityMechanismDefinition, SecurityRole } from "../security/security.models";
+import { DraftCatalogs, sanitizeDraftRequest } from "./draft-sanitizer";
 
 describe('draft-sanitizer', () => {
   const engine = (id: string, embedded = false): DatabaseEngine => ({
@@ -11,7 +11,7 @@ describe('draft-sanitizer', () => {
   });
   const mechanism = (id: string, role: SecurityRole, requiresIssuer = false): SecurityMechanismDefinition => ({
     id, name: id, description: '', role, reactiveSupported: true, requiresIssuer, managesUsers: false,
-    conflictsWith: [], dependencies: [],
+    soapSupported: true, conflictsWith: [], dependencies: [],
   });
   const keycloak: IdentityProviderDefinition = {
     id: 'keycloak', name: 'Keycloak', description: '', hosting: 'SELF_HOSTED', issuerUriTemplate: '{realm}',

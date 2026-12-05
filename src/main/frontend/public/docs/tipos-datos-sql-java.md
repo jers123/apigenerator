@@ -1,5 +1,8 @@
 # Tipos de datos SQL → Java: H2, Db2, MariaDB, MySQL, Oracle, PostgreSQL, SQL Server
 
+<!-- resumen: El tipo Java más preciso para cada tipo de columna de H2, Db2, MariaDB, MySQL, Oracle, PostgreSQL y SQL Server. -->
+<!-- categoría: Bases de datos -->
+
 Nov 22, 2026 · revisado Nov 29, 2026 · @Julian Enrique Rodriguez Saavedra
 
 ## Criterios
@@ -323,3 +326,4 @@ Según la documentación oficial de cada motor:
 - [Oracle 26ai — Data Types (SQL Quick Reference)](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlqr/Data-Types.html), [constraint](https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/constraint.html) y [Oracle 23ai — Changes in This Release (BOOLEAN, VECTOR)](https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/Changes-in-This-Release-for-Oracle-Database-SQL-Language-Reference.html)
 - [PostgreSQL — Chapter 8. Data Types](https://www.postgresql.org/docs/current/datatype.html)
 - [SQL Server — Data types (Transact-SQL)](https://learn.microsoft.com/en-us/sql/t-sql/data-types/data-types-transact-sql?view=sql-server-ver17), [CREATE INDEX](https://learn.microsoft.com/en-us/sql/t-sql/statements/create-index-transact-sql) y [JDBC Driver — Using basic data types](https://learn.microsoft.com/en-us/sql/connect/jdbc/using-basic-data-types)
+

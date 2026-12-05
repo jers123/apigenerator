@@ -33,4 +33,15 @@ public enum SecurityRole {
     public boolean mayRequireIssuer() {
         return this == API_AUTHENTICATION || this == BROWSER_LOGIN;
     }
+
+    /**
+     * Indica si, cuando no se dice otra cosa, un método de este tipo sirve
+     * para una API SOAP. El inicio de sesión en navegador no: SOAP lo llaman
+     * programas, no personas desde una página.
+     *
+     * @return {@code false} solo para el inicio de sesión en navegador
+     */
+    public boolean soapByDefault() {
+        return this != BROWSER_LOGIN;
+    }
 }

@@ -1,11 +1,11 @@
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
-import { DependencyStep } from './dependency-step';
-import { DependenciesForm, projectForm } from "../project-form";
-import { ContainerDependencyGroups } from "../project.models";
 import { Catalog, Dependency, DependencyCategory, DependencyDefinition, DependencyGroup } from "../../catalog/catalog.models";
 import { ChosenSecurityMechanism } from "../../security/security.models";
+import { DependenciesForm, projectForm } from "../project-form";
+import { ApiDependencyGroups, ApiStyle, ContainerDependencyGroups, TestDependencyGroups } from "../project.models";
+import { DependencyStep } from './dependency-step';
 
 describe('DependencyStep', () => {
   let http: HttpTestingController;
@@ -31,12 +31,20 @@ describe('DependencyStep', () => {
     groups: [
       group('maven', 'Maven', 'MAVEN', [dep('Plugin')], { selectedByDefault: true }),
       group('spring-web', 'Spring Web', 'SPRING', [webmvc], { selectedByDefault: true, reactiveDependencies: [webflux] }),
+      group('spring-web-services', 'Spring Web Services', 'SPRING',
+        [dep('Web Services', { artifactId: 'spring-boot-starter-webservices', followsSpringBoot: true })]),
       group('spring-data', 'Spring Data', 'SPRING', [dep('JPA', { followsSpringBoot: true })], { requiresDatabase: true }),
       group('docker-compose', 'Docker Compose Support', 'SPRING',
         [dep('Docker Compose', { followsSpringBoot: true })], { requiresDatabase: true }),
       group('lombok', 'Lombok', 'OTHER', [lombok]),
+      group('springdoc-openapi', 'SpringDoc OpenAPI', 'OTHER',
+        [dep('Swagger UI', { artifactId: 'springdoc-openapi-starter-webmvc-ui' })]),
       group('testcontainers', 'Testcontainers', 'OTHER',
         [dep('Testcontainers JUnit', { artifactId: 'testcontainers-junit-jupiter' })], { requiresDatabase: true }),
+      group('junit-platform-suite', 'JUnit Platform Suite', 'OTHER',
+        [dep('Suite', { artifactId: 'junit-platform-suite', mavenScope: 'TEST', gradleScope: 'TEST_IMPLEMENTATION' })]),
+      group('jacoco', 'JaCoCo', 'OTHER',
+        [dep('JaCoCo', { artifactId: 'jacoco-maven-plugin', kind: 'PLUGIN', mavenScope: null, gradleScope: null })]),
       group('postgresql-driver', 'PostgreSQL Driver', 'DATABASE', [dep('PostgreSQL')]),
       group('old-security', 'Seguridad vieja', 'OTHER', [
         dep('Security', { groupId: 'org.springframework.boot', artifactId: 'spring-boot-starter-security' }),
@@ -47,6 +55,10 @@ describe('DependencyStep', () => {
   const CONTAINER_GROUPS: ContainerDependencyGroups = {
     dockerComposeGroupId: 'docker-compose', testcontainersGroupId: 'testcontainers',
   };
+
+  const TEST_GROUPS: TestDependencyGroups = { suiteGroupId: 'junit-platform-suite', coverageGroupId: 'jacoco' };
+
+  const API_GROUPS: ApiDependencyGroups = { soapGroupId: 'spring-web-services', openApiGroupId: 'springdoc-openapi' };
 
   /** Librería de seguridad tal como llega del paso "Seguridad". */
   const securityLibrary = (name: string, artifactId: string): DependencyDefinition => ({
@@ -87,6 +99,8 @@ describe('DependencyStep', () => {
     modelGroupIds?: string[];
     containerGroupIds?: string[];
     testcontainersModule?: string | null;
+    testGroupIds?: string[];
+    apiStyle?: ApiStyle;
     form?: DependenciesForm;
   } = {}) {
     const form = options.form ?? projectForm().controls.dependencies;
@@ -102,6 +116,10 @@ describe('DependencyStep', () => {
     fixture.componentRef.setInput('containerGroups', CONTAINER_GROUPS);
     fixture.componentRef.setInput('containerGroupIds', options.containerGroupIds ?? []);
     fixture.componentRef.setInput('testcontainersModule', options.testcontainersModule ?? null);
+    fixture.componentRef.setInput('testGroups', TEST_GROUPS);
+    fixture.componentRef.setInput('testGroupIds', options.testGroupIds ?? []);
+    fixture.componentRef.setInput('apiGroups', API_GROUPS);
+    fixture.componentRef.setInput('apiStyle', options.apiStyle ?? 'REST');
     TestBed.tick();
     http.expectOne('/api/v1/catalog').flush(catalog);
     await settle();
@@ -388,5 +406,106 @@ describe('DependencyStep', () => {
     await settle();
     http.expectOne('/api/v1/versions').flush({ artifacts: [] });
     await settle();
+  });
+
+  it('sin opciones de pruebas muestra la suite y JaCoCo bloqueados y desmarcados, con su opción', async () => {
+    const { fixture } = await render();
+    const call = resolveCall();
+    expect(call.request.body).toMatchObject({ groupIds: ['spring-web'] });
+    call.flush({ groupIds: ['spring-web'], dependencies: [webmvc] });
+    await settle();
+
+    for (const id of ['junit-platform-suite', 'jacoco']) {
+      expect(checkbox(fixture, id).checked).toBe(false);
+      expect(checkbox(fixture, id).disabled).toBe(true);
+      expect(text(fixture, `group-${id}`)).toContain('Se agrega al marcar');
+    }
+    expect(text(fixture, 'group-jacoco')).toContain('Cobertura con JaCoCo');
+    expect(text(fixture, 'group-junit-platform-suite')).toContain('@Suite');
+  });
+
+  it('con una opción de pruebas marca su grupo, lo resuelve y no lo guarda en el formulario', async () => {
+    const { fixture, form } = await render({ testGroupIds: ['jacoco'] });
+
+    const call = resolveCall();
+    expect(call.request.body).toMatchObject({ groupIds: ['jacoco', 'spring-web'] });
+    call.flush({ groupIds: ['jacoco', 'spring-web'], dependencies: [webmvc] });
+    await settle();
+
+    expect(checkbox(fixture, 'jacoco').checked).toBe(true);
+    expect(checkbox(fixture, 'jacoco').disabled).toBe(true);
+    expect(text(fixture, 'group-jacoco')).toContain('Incluido por «Cobertura con JaCoCo»');
+    expect(checkbox(fixture, 'junit-platform-suite').checked).toBe(false);
+    expect(form.controls.groupIds.value).toEqual(['spring-web']);
+  });
+
+  describe('forma de exponer las APIs', () => {
+    it('con REST, Spring Web Services queda bloqueado y desmarcado, y SpringDoc se puede elegir sin nota', async () => {
+      const { fixture } = await render();
+      const call = resolveCall();
+      expect(call.request.body).toMatchObject({ groupIds: ['spring-web'] });
+      call.flush({ groupIds: ['spring-web'], dependencies: [webmvc] });
+      await settle();
+
+      expect(checkbox(fixture, 'spring-web-services').checked).toBe(false);
+      expect(checkbox(fixture, 'spring-web-services').disabled).toBe(true);
+      expect(text(fixture, 'group-spring-web-services')).toContain('Se agrega al elegir SOAP');
+      expect(checkbox(fixture, 'springdoc-openapi').disabled).toBe(false);
+      expect(page(fixture).querySelector('[data-testid="group-note-springdoc-openapi"]')).toBeNull();
+    });
+
+    it('con solo SOAP incluye Spring Web Services, bloquea SpringDoc y no guarda ninguno de los dos', async () => {
+      const { fixture, form } = await render({
+        apiStyle: 'SOAP', form: draftForm(['spring-web', 'springdoc-openapi'], {}),
+      });
+      const call = resolveCall();
+      expect(call.request.body).toMatchObject({ groupIds: ['spring-web', 'spring-web-services'] });
+      call.flush({ groupIds: ['spring-web', 'spring-web-services'], dependencies: [webmvc] });
+      await settle();
+
+      expect(checkbox(fixture, 'spring-web-services').checked).toBe(true);
+      expect(checkbox(fixture, 'spring-web-services').disabled).toBe(true);
+      expect(text(fixture, 'group-spring-web-services')).toContain('Incluido por la API SOAP');
+      expect(checkbox(fixture, 'springdoc-openapi').checked).toBe(false);
+      expect(checkbox(fixture, 'springdoc-openapi').disabled).toBe(true);
+      expect(text(fixture, 'group-springdoc-openapi')).toContain('WSDL');
+      expect(form.controls.groupIds.value).toEqual(['spring-web']);
+    });
+
+    it('con REST y SOAP incluye Spring Web Services y SpringDoc aclara que documenta solo la API REST', async () => {
+      const { fixture, form } = await render({
+        apiStyle: 'REST_AND_SOAP', form: draftForm(['spring-web', 'springdoc-openapi'], {}),
+      });
+      const call = resolveCall();
+      expect(call.request.body).toMatchObject({
+        groupIds: ['spring-web', 'spring-web-services', 'springdoc-openapi'],
+      });
+      call.flush({ groupIds: ['spring-web', 'spring-web-services', 'springdoc-openapi'], dependencies: [webmvc] });
+      await settle();
+
+      expect(checkbox(fixture, 'spring-web-services').checked).toBe(true);
+      expect(checkbox(fixture, 'springdoc-openapi').checked).toBe(true);
+      expect(checkbox(fixture, 'springdoc-openapi').disabled).toBe(false);
+      expect(text(fixture, 'group-note-springdoc-openapi')).toContain('Solo para la API REST');
+      expect(form.controls.groupIds.value).toEqual(['spring-web', 'springdoc-openapi']);
+    });
+
+    it('al volver a REST, SpringDoc recupera la marca que tenía', async () => {
+      const { fixture, form } = await render({
+        apiStyle: 'SOAP', form: draftForm(['spring-web', 'springdoc-openapi'], {}),
+      });
+      resolveCall().flush({ groupIds: [], dependencies: [webmvc] });
+      await settle();
+
+      fixture.componentRef.setInput('apiStyle', 'REST');
+      await settle();
+      const call = resolveCall();
+      expect(call.request.body).toMatchObject({ groupIds: ['spring-web', 'springdoc-openapi'] });
+      call.flush({ groupIds: [], dependencies: [webmvc] });
+      await settle();
+
+      expect(checkbox(fixture, 'springdoc-openapi').checked).toBe(true);
+      expect(form.controls.groupIds.value).toEqual(['spring-web', 'springdoc-openapi']);
+    });
   });
 });

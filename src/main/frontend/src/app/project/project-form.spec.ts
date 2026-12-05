@@ -1,17 +1,42 @@
-import { applyEngine, applyProvider, basePackageOf, chooseIssuerType, completeRequest, containerDependencies, enginesWithoutSequences, jdbcUrlPreview, modelDependencyGroupIds, NO_CONTAINER_DEPENDENCIES, projectForm, setConnectionEnabled, setIssuerEnabled, toArchitectureRequest, toBuildRequest, toConnectionRequest, toMetadataRequest, toPlanRequest, toProjectRequest, toSecurityRequest } from './project-form';
-import { ContainerDependencyGroups } from './project.models';
 import { DatabaseEngine } from '../database/database.models';
-import { Attribute, DomainModel, EMPTY_DOMAIN_MODEL, Entity, ModelDependencyGroups } from '../model/model.models';
-import { addEntity, NO_CONSTRAINTS } from '../model/model-form';
+import { addAttribute, addCustomHandler, addEntity, addEnum, addEnumValue, addRelation, NO_CONSTRAINTS } from '../model/model-form';
+import { Attribute, DEFAULT_ENTITY_API, DEFAULT_ERROR_RESPONSE, DomainModel, EMPTY_DOMAIN_MODEL, Entity, ModelDependencyGroups } from '../model/model.models';
 import { IdentityProviderDefinition } from '../security/security.models';
+import { applyEngine, applyProvider, basePackageOf, chooseIssuerType, codeStyleContext, completeRequest, containerDependencies, contextOf, DEFAULT_ARCHITECTURE_STYLE, enginesWithoutSequences, jdbcUrlPreview, modelDependencyGroupIds, NO_CONTAINER_DEPENDENCIES, projectForm, setConnectionEnabled, setIssuerEnabled, testStyleContext, toArchitectureRequest, toBuildRequest, toConnectionRequest, toMetadataRequest, toPlanRequest, toProjectRequest, toSecurityRequest } from './project-form';
+import { ContainerDependencyGroups, JavaFeature, ProjectRequest, TestFeature } from './project.models';
 
 describe('project-form', () => {
+  /** Lo que sirve en Java 25 sin WebFlux, sin contenedores y con Javadoc: todo menos la JVM optimizada. */
+  const JAVA_25_FEATURES: readonly JavaFeature[] = [
+    'SEALED_EXCEPTIONS', 'TEXT_BLOCKS', 'LOCAL_VAR', 'SWITCH_PATTERNS', 'VIRTUAL_THREADS', 'MARKDOWN_JAVADOC',
+  ];
+
+  /** Lo que sirve en Java 17. */
+  const JAVA_17_FEATURES: readonly JavaFeature[] = ['SEALED_EXCEPTIONS', 'TEXT_BLOCKS', 'LOCAL_VAR'];
+
+  /** Opciones de las pruebas recomendadas en un proyecto nuevo. */
+  const RECOMMENDED_TESTS: readonly TestFeature[] = ['DISPLAY_NAME', 'NESTED', 'PARAMETERIZED', 'ARGUMENT_CAPTOR'];
+
   it('empieza con valores válidos y su paquete base', () => {
     const form = projectForm();
 
     expect(form.valid).toBe(true);
     expect(basePackageOf(form.controls.basics)).toBe('com.example.demo');
     expect(form.controls.dependencies.controls.fromDraft.value).toBe(false);
+  });
+
+  it('un proyecto nuevo empieza en Package-by-feature, el estilo recomendado', () => {
+    expect(DEFAULT_ARCHITECTURE_STYLE).toBe('PACKAGE_BY_FEATURE');
+    expect(projectForm().controls.architecture.controls.style.value).toBe('PACKAGE_BY_FEATURE');
+  });
+
+  it('un proyecto nuevo usa records y marca todo el estilo del código que permite su versión', () => {
+    const form = projectForm();
+
+    expect(codeStyleContext(form)).toEqual({ javaVersion: 25, reactive: false, container: 'NONE', javadoc: true });
+    expect(form.controls.options.controls.codeStyle.getRawValue()).toEqual({
+      dataClasses: 'RECORD', features: JAVA_25_FEATURES,
+    });
   });
 
   it('el paquete base quita los guiones del artifactId, como el backend', () => {
@@ -51,7 +76,9 @@ describe('project-form', () => {
 
   it('convierte los pasos en las partes de la petición', () => {
     const form = projectForm();
-    form.controls.basics.patchValue({ name: '  API  ', description: ' Gestión ', container: 'PODMAN' });
+    form.controls.basics.patchValue({
+      name: '  API  ', description: ' Gestión ', container: 'PODMAN', apiStyle: 'REST_AND_SOAP',
+    });
     form.controls.architecture.patchValue({ style: 'HEXAGONAL', layout: 'MULTI_MODULE', patterns: ['CQRS'] });
 
     expect(toMetadataRequest(form.controls.basics)).toEqual({
@@ -59,6 +86,7 @@ describe('project-form', () => {
     });
     expect(toBuildRequest(form.controls.basics)).toEqual({
       buildTool: 'MAVEN', javaVersion: 25, packaging: 'JAR', reactive: false, serverPort: 8080, container: 'PODMAN',
+      apiStyle: 'REST_AND_SOAP',
     });
     expect(toArchitectureRequest(form.controls.architecture)).toEqual({
       style: 'HEXAGONAL', layout: 'MULTI_MODULE', patterns: ['CQRS'],
@@ -152,11 +180,16 @@ describe('project-form', () => {
   it('arma la petición completa con los valores iniciales', () => {
     expect(toProjectRequest(projectForm())).toEqual({
       metadata: { groupId: 'com.example', artifactId: 'demo', name: 'Demo', description: '' },
-      build: { buildTool: 'MAVEN', javaVersion: 25, packaging: 'JAR', reactive: false, serverPort: 8080, container: 'NONE' },
-      architecture: { style: 'LAYERED', layout: 'SINGLE_MODULE', patterns: [] },
+      build: {
+        buildTool: 'MAVEN', javaVersion: 25, packaging: 'JAR', reactive: false, serverPort: 8080, container: 'NONE',
+        apiStyle: 'REST',
+      },
+      architecture: { style: 'PACKAGE_BY_FEATURE', layout: 'SINGLE_MODULE', patterns: [] },
       options: {
         javadoc: true, unitTests: true, configFormat: 'YAML', diagrams: ['ENTITY_RELATIONSHIP', 'CLASS'],
         postman: { enabled: false, withEnvironment: true, statusChecks: true },
+        codeStyle: { dataClasses: 'RECORD', features: JAVA_25_FEATURES },
+        testStyle: { features: RECOMMENDED_TESTS },
       },
       dependencyGroupIds: [],
       database: null,
@@ -218,6 +251,68 @@ describe('project-form', () => {
       addEntity(form.controls.model).controls.name.setValue('Cliente');
 
       expect(toPlanRequest(form).options.postman).toEqual({ enabled: true, withEnvironment: false, statusChecks: true });
+    });
+
+    it('del estilo del código solo envía lo que sirve para el proyecto, pero el borrador lo conserva', () => {
+      const form = projectForm();
+      form.controls.basics.controls.javaVersion.setValue(21);
+      form.controls.options.controls.javadoc.setValue(false);
+
+      expect(toPlanRequest(form).options.codeStyle).toEqual({
+        dataClasses: 'RECORD',
+        features: ['SEALED_EXCEPTIONS', 'TEXT_BLOCKS', 'LOCAL_VAR', 'SWITCH_PATTERNS', 'VIRTUAL_THREADS'],
+      });
+      expect(toProjectRequest(form).options.codeStyle?.features).toEqual(JAVA_25_FEATURES);
+    });
+  });
+
+  describe('estilo de las pruebas', () => {
+    /** Proyecto con una entidad con un atributo obligatorio de fecha. */
+    function withDatedEntity() {
+      const form = projectForm();
+      const client = addEntity(form.controls.model);
+      client.controls.name.setValue('Cliente');
+      const birth = addAttribute(client.controls.attributes);
+      birth.patchValue({ name: 'nacimiento', required: true });
+      birth.controls.type.setValue('LOCAL_DATE');
+      return form;
+    }
+
+    it('un proyecto nuevo marca las recomendadas aunque todavía no apliquen', () => {
+      expect(projectForm().controls.options.controls.testStyle.getRawValue()).toEqual({ features: RECOMMENDED_TESTS });
+    });
+
+    it('sin entidades el plan solo envía lo que sirve, pero el borrador conserva todo', () => {
+      const form = projectForm();
+
+      expect(toPlanRequest(form).options.testStyle).toEqual({ features: ['DISPLAY_NAME'] });
+      expect(toProjectRequest(form).options.testStyle).toEqual({ features: RECOMMENDED_TESTS });
+    });
+
+    it('con una entidad con obligatorios y fechas envía las recomendadas y las que se marquen', () => {
+      const form = withDatedEntity();
+      form.controls.options.controls.testStyle.controls.features
+        .setValue([...RECOMMENDED_TESTS, 'DEFAULT_TIME_ZONE', 'ORDERED_INTEGRATION']);
+
+      expect(testStyleContext(form, null)).toMatchObject({ entities: true, validations: true, dates: true });
+      expect(toPlanRequest(form).options.testStyle).toEqual({
+        features: ['DISPLAY_NAME', 'NESTED', 'PARAMETERIZED', 'ARGUMENT_CAPTOR', 'DEFAULT_TIME_ZONE'],
+      });
+    });
+
+    it('con Spring Boot anterior a 4.2 el plan no envía la zona horaria', () => {
+      const form = withDatedEntity();
+      form.controls.options.controls.testStyle.controls.features.setValue(['DEFAULT_TIME_ZONE']);
+
+      expect(toPlanRequest(form, '4.1.2').options.testStyle).toEqual({ features: [] });
+      expect(toPlanRequest(form, '4.2.0').options.testStyle).toEqual({ features: ['DEFAULT_TIME_ZONE'] });
+    });
+
+    it('sin pruebas el plan no envía opciones', () => {
+      const form = withDatedEntity();
+      form.controls.options.controls.unitTests.setValue(false);
+
+      expect(toPlanRequest(form).options.testStyle).toEqual({ features: [] });
     });
   });
 
@@ -382,6 +477,7 @@ describe('project-form', () => {
       form.controls.basics.patchValue({
         groupId: 'org.jers', artifactId: 'api-clientes', name: 'API Clientes', description: 'Gestión',
         buildTool: 'GRADLE', javaVersion: 21, packaging: 'WAR', serverPort: 9090, container: 'DOCKER',
+        apiStyle: 'SOAP',
       });
       form.controls.architecture.patchValue({ style: 'HEXAGONAL', layout: 'MULTI_MODULE', patterns: ['CQRS'] });
 
@@ -410,6 +506,8 @@ describe('project-form', () => {
       form.controls.options.patchValue({
         javadoc: false, configFormat: 'PROPERTIES', diagrams: ['SEQUENCE', 'PACKAGE'],
         postman: { enabled: true, withEnvironment: false, statusChecks: false },
+        codeStyle: { dataClasses: 'CLASS', features: ['TEXT_BLOCKS', 'SWITCH_PATTERNS'] },
+        testStyle: { features: ['TAGS', 'DISPLAY_NAME', 'COVERAGE'] },
       });
       return form;
     }
@@ -418,6 +516,22 @@ describe('project-form', () => {
       const original = toProjectRequest(fullForm());
 
       expect(toProjectRequest(projectForm(original, [postgresql, h2]))).toEqual(original);
+      expect(original.options.codeStyle).toEqual({ dataClasses: 'CLASS', features: ['TEXT_BLOCKS', 'SWITCH_PATTERNS'] });
+      expect(original.options.testStyle).toEqual({ features: ['DISPLAY_NAME', 'TAGS', 'COVERAGE'] });
+    });
+
+    it('un borrador con enums vuelve a armar la misma petición', () => {
+      const form = fullForm();
+      const status = addEnum(form.controls.model);
+      status.controls.name.setValue('EstadoCliente');
+      addEnumValue(status).patchValue({ name: 'ACTIVO', label: 'Cliente activo' });
+      const attribute = addAttribute(form.controls.model.controls.entities.at(0).controls.attributes);
+      attribute.controls.name.setValue('estado');
+      attribute.controls.enumId.setValue(status.controls.id.value);
+      const original = toProjectRequest(form);
+
+      expect(toProjectRequest(projectForm(original, [postgresql, h2]))).toEqual(original);
+      expect(original.model.enums?.[0].values[0].label).toBe('Cliente activo');
     });
 
     it('recupera el driver, el estado de cada conexión y del emisor, y marca que viene de un borrador', () => {
@@ -432,6 +546,7 @@ describe('project-form', () => {
       expect(form.controls.security.controls.issuer.controls.values.enabled).toBe(true);
       expect(form.controls.dependencies.controls.fromDraft.value).toBe(true);
       expect(form.controls.basics.controls.container.value).toBe('DOCKER');
+      expect(form.controls.basics.controls.apiStyle.value).toBe('SOAP');
       expect(form.valid).toBe(true);
     });
 
@@ -450,9 +565,67 @@ describe('project-form', () => {
       });
 
       expect(request.build.container).toBe('NONE');
+      expect(request.build.apiStyle).toBe('REST');
       expect(request.options.javadoc).toBe(false);
       expect(request.options.diagrams).toEqual(['ENTITY_RELATIONSHIP', 'CLASS']);
       expect(request.options.postman).toEqual({ enabled: false, withEnvironment: true, statusChecks: true });
+    });
+
+    it('conserva la forma de exponer las APIs y descarta una desconocida', () => {
+      expect(completeRequest({ build: { apiStyle: 'REST_AND_SOAP' } }).build.apiStyle).toBe('REST_AND_SOAP');
+      expect(completeRequest({ build: { apiStyle: 'GRAPHQL' } }).build.apiStyle).toBe('REST');
+    });
+
+    it('un borrador reactivo con SOAP vuelve a REST, porque SOAP no funciona en reactivo', () => {
+      const request = completeRequest({ build: { reactive: true, apiStyle: 'SOAP' } });
+
+      expect(request.build.apiStyle).toBe('REST');
+      expect(projectForm(request).controls.basics.controls.apiStyle.value).toBe('REST');
+    });
+
+    it('un borrador sin estilo del código recibe el recomendado para su versión y su Javadoc', () => {
+      const request = completeRequest({ build: { javaVersion: 17 }, options: { javadoc: false } });
+      const java25 = completeRequest({ options: { javadoc: false } });
+
+      expect(request.options.codeStyle).toEqual({ dataClasses: 'RECORD', features: JAVA_17_FEATURES });
+      expect(java25.options.codeStyle?.features).toEqual(JAVA_25_FEATURES.filter((f) => f !== 'MARKDOWN_JAVADOC'));
+    });
+
+    it('conserva el estilo guardado, lo ordena y descarta lo desconocido', () => {
+      const saved = completeRequest({
+        options: { codeStyle: { dataClasses: 'CLASS', features: ['SWITCH_PATTERNS', 'STRING_TEMPLATES', 'TEXT_BLOCKS'] } },
+      });
+      const unknown = completeRequest({ options: { codeStyle: { dataClasses: 'XML' } } });
+
+      expect(saved.options.codeStyle).toEqual({ dataClasses: 'CLASS', features: ['TEXT_BLOCKS', 'SWITCH_PATTERNS'] });
+      expect(unknown.options.codeStyle).toEqual({ dataClasses: 'RECORD', features: [] });
+    });
+
+    it('un borrador sin estilo de pruebas recibe las recomendadas', () => {
+      expect(completeRequest({ options: { unitTests: true } }).options.testStyle).toEqual({ features: RECOMMENDED_TESTS });
+    });
+
+    it('conserva el estilo de pruebas guardado, lo ordena y descarta lo desconocido', () => {
+      const saved = completeRequest({ options: { testStyle: { features: ['COVERAGE', 'MUTATION', 'NESTED', 4] } } });
+      const empty = completeRequest({ options: { testStyle: {} } });
+
+      expect(saved.options.testStyle).toEqual({ features: ['NESTED', 'COVERAGE'] });
+      expect(empty.options.testStyle).toEqual({ features: [] });
+    });
+
+    it('una petición sin estilo del código lo recibe al crear el formulario', () => {
+      const request = toProjectRequest(projectForm());
+      const withoutStyle: ProjectRequest = {
+        ...request,
+        build: { buildTool: 'MAVEN', javaVersion: 17, packaging: 'JAR', reactive: false, serverPort: 8080 },
+        options: { javadoc: true, unitTests: true, configFormat: 'YAML' },
+      };
+
+      expect(contextOf(withoutStyle.build, true).container).toBe('NONE');
+      expect(projectForm(withoutStyle).controls.options.controls.codeStyle.getRawValue())
+        .toEqual({ dataClasses: 'RECORD', features: JAVA_17_FEATURES });
+      expect(projectForm(withoutStyle).controls.options.controls.testStyle.getRawValue())
+        .toEqual({ features: RECOMMENDED_TESTS });
     });
 
     it('conserva los diagramas y la colección guardados, y descarta diagramas desconocidos', () => {
@@ -495,7 +668,93 @@ describe('project-form', () => {
       expect(entity.attributes[0].type).toEqual({ scalar: 'INTEGER', enumId: null });
       expect(entity.attributes[0].constraints).toEqual({ ...NO_CONSTRAINTS, max: 9 });
       expect(entity.attributes[0].required).toBe(false);
+      expect(entity.api).toBeUndefined();
+      expect(request.model.errorResponse).toBeUndefined();
       expect(() => projectForm(request)).not.toThrow();
+    });
+
+    it('conserva los enums del modelo y completa sus valores', () => {
+      const request = completeRequest({
+        model: {
+          entities: [{
+            id: 'e-1', name: 'Pedido',
+            attributes: [{ id: 'a-1', name: 'estado', type: { scalar: null, enumId: 'n-1' } }],
+          }],
+          enums: [{ id: 'n-1', name: 'Estado', values: [{ id: 'v-1', name: 'PENDIENTE' }, { id: 'v-2' }] }],
+        },
+      });
+
+      expect(request.model.enums).toEqual([{
+        id: 'n-1', name: 'Estado', values: [
+          { id: 'v-1', name: 'PENDIENTE', label: null },
+          { id: 'v-2', name: '', label: null },
+        ],
+      }]);
+      expect(request.model.entities[0].attributes[0].type).toEqual({ scalar: null, enumId: 'n-1' });
+      expect(projectForm(request).controls.model.controls.enums.length).toBe(1);
+    });
+
+    it('un borrador con API, acceso, filtro, sub‑recurso y DTO de error propio vuelve a armar la misma petición', () => {
+      const form = fullForm();
+      const client = form.controls.model.controls.entities.at(0);
+      const order = addEntity(form.controls.model);
+      order.controls.name.setValue('Pedido');
+      addRelation(order, client.controls.id.value).patchValue({
+        name: 'cliente', inverseName: 'pedidos', subresource: true,
+      });
+      const email = addAttribute(client.controls.attributes);
+      email.patchValue({ name: 'email', unique: true, access: 'READ_ONLY', filter: 'CONTAINS' });
+      client.controls.api.setValue({
+        operations: ['LIST', 'GET', 'UPDATE'], listing: 'PAGED', lookupAttributeIds: [email.controls.id.value],
+      });
+      const errors = form.controls.model.controls.errorResponse;
+      errors.controls.className.setValue('ApiError');
+      addCustomHandler(errors).patchValue({ exceptionClass: 'SaldoInsuficienteException', status: 422 });
+      const original = toProjectRequest(form);
+
+      expect(toProjectRequest(projectForm(original, [postgresql, h2]))).toEqual(original);
+      expect(original.model.entities[0].api?.listing).toBe('PAGED');
+      expect(original.model.errorResponse?.className).toBe('ApiError');
+    });
+
+    it('completa una API y un DTO de error incompletos', () => {
+      const request = completeRequest({
+        model: {
+          entities: [{ id: 'e-1', name: 'Cliente', api: { listing: 'PAGED' } }],
+          errorResponse: {
+            className: 'ApiError',
+            handlers: [{ id: 'h-1', kind: 'CUSTOM', status: 422, exceptionClass: 'LimiteException' }],
+          },
+        },
+      });
+
+      expect(request.model.entities[0].api).toEqual({ ...DEFAULT_ENTITY_API, listing: 'PAGED' });
+      expect(request.model.errorResponse?.className).toBe('ApiError');
+      expect(request.model.errorResponse?.detailFieldName).toBe('field');
+      expect(request.model.errorResponse?.fields).toEqual(DEFAULT_ERROR_RESPONSE.fields);
+
+      const rebuilt = toProjectRequest(projectForm(request)).model.errorResponse;
+      expect(rebuilt?.handlers).toHaveLength(9);
+      expect(rebuilt?.handlers[0]).toEqual({
+        id: 'h-1', kind: 'CUSTOM', enabled: true, status: 422, message: 'Error de la aplicación',
+        exceptionClass: 'LimiteException',
+      });
+    });
+
+    it('conserva el formato ProblemDetail del DTO de error y descarta uno desconocido', () => {
+      const problem = completeRequest({ model: { errorResponse: { format: 'PROBLEM_DETAIL' } } });
+      const unknown = completeRequest({ model: { errorResponse: { format: 'XML' } } });
+
+      expect(problem.model.errorResponse).toMatchObject({ format: 'PROBLEM_DETAIL', className: 'ErrorResponse' });
+      expect(unknown.model.errorResponse).not.toHaveProperty('format');
+    });
+
+    it('descarta las operaciones desconocidas y un listado que no es válido', () => {
+      const request = completeRequest({
+        model: { entities: [{ id: 'e-1', name: 'Cliente', api: { operations: ['LIST', 'BORRAR', 3], listing: 'TODO' } }] },
+      });
+
+      expect(request.model.entities[0].api).toEqual({ operations: ['LIST'], listing: 'FULL', lookupAttributeIds: [] });
     });
   });
 });

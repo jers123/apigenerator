@@ -8,15 +8,20 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatRadioModule } from '@angular/material/radio';
 import { MatSelectModule } from '@angular/material/select';
 import { map, startWith, switchMap } from 'rxjs';
-import { applyProvider, chooseIssuerType, SecurityForm, setIssuerEnabled } from '../project-form';
-import { IssuerType } from '../project.models';
 import { DependencyDefinition } from '../../catalog/catalog.models';
-import { ChosenSecurityMechanism, IdentityProviderDefinition, SecurityMechanismDefinition, SecurityRole } from '../../security/security.models';
 import { SecurityApi } from '../../security/security-api';
+import { ChosenSecurityMechanism, IdentityProviderDefinition, SecurityMechanismDefinition, SecurityRole } from '../../security/security.models';
 import { problemMessage } from '../../shared/problem-detail';
+import { DEFAULT_API_STYLE, hasRestApi } from '../api-style';
+import { applyProvider, chooseIssuerType, SecurityForm, setIssuerEnabled } from '../project-form';
+import { ApiStyle, IssuerType } from '../project.models';
+import { SECURITY_DOC_URL, SECURITY_GENERATOR_URL, SECURITY_ISSUER_URL, SECURITY_PROVIDERS_URL, securityMechanismDocUrl } from '../security-docs';
 
 /** Puerto del servidor de autorización generado; igual que en el backend. */
 const AUTHORIZATION_SERVER_PORT = 9000;
+
+/** Id del servidor de autorización en el catálogo de fábrica, para su documentación. */
+const AUTHORIZATION_SERVER_ID = 'authorization-server';
 
 /** Marcador `{clave}` de la plantilla del emisor. */
 const PLACEHOLDER = /\{([A-Za-z][A-Za-z0-9]*)\}/g;
@@ -82,9 +87,16 @@ function conflict(a: SecurityMechanismDefinition, b: SecurityMechanismDefinition
  * complementos y, si algún método lo necesita, el emisor de tokens.
  *
  * Muestra todas las opciones; las que no se pueden elegir quedan
- * deshabilitadas con su motivo. Informa al asistente las dependencias base,
+ * deshabilitadas con su motivo. Con solo SOAP se bloquean los métodos que
+ * solo sirven a la API REST, como el formulario o CORS; con REST y SOAP se
+ * pueden elegir y llevan la nota «Solo para la API REST». Informa al asistente las dependencias base,
  * los métodos elegidos con sus dependencias propias y todas las librerías de
  * seguridad del catálogo.
+ *
+ * Enlaza la guía de seguridad: arriba, la guía y lo que genera el
+ * generador; en cada opción y en el emisor, un «?» a su sección, salvo en
+ * los métodos que no la tienen; y la documentación oficial del proveedor
+ * elegido.
  */
 @Component({
   imports: [ReactiveFormsModule, MatCheckboxModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, MatRadioModule, MatSelectModule],
@@ -103,11 +115,29 @@ export class SecurityStep {
   /** artifactId del proyecto, para nombrar el segundo proyecto. */
   readonly artifactId = input('');
 
+  /** Forma de exponer las APIs elegida en el paso "Proyecto". */
+  readonly apiStyle = input<ApiStyle>(DEFAULT_API_STYLE);
+
   /** Cliente de la API de seguridad. */
   private readonly api = inject(SecurityApi);
 
   /** Puerto del servidor de autorización generado. */
   protected readonly authorizationServerPort = AUTHORIZATION_SERVER_PORT;
+
+  /** Guía completa de seguridad. */
+  protected readonly docUrl = SECURITY_DOC_URL;
+
+  /** Qué genera el generador según lo elegido. */
+  protected readonly generatorUrl = SECURITY_GENERATOR_URL;
+
+  /** Sección del emisor de tokens. */
+  protected readonly issuerUrl = SECURITY_ISSUER_URL;
+
+  /** Sección de los proveedores externos. */
+  protected readonly providersUrl = SECURITY_PROVIDERS_URL;
+
+  /** Sección del servidor de autorización propio. */
+  protected readonly ownServerUrl = securityMechanismDocUrl(AUTHORIZATION_SERVER_ID);
 
   /** Métodos de seguridad del catálogo. */
   protected readonly mechanisms = rxResource({ stream: () => this.api.mechanisms() });
@@ -211,7 +241,10 @@ export class SecurityStep {
     });
   });
 
-  /** Aviso de lo que se quitó al pasar a reactivo, o `null`. */
+  /** Si el proyecto solo tiene API SOAP. */
+  protected readonly soapOnly = computed(() => !hasRestApi(this.apiStyle()));
+
+  /** Aviso de lo que se quitó al pasar a reactivo o a solo SOAP, o `null`. */
   protected readonly notice = signal<string | null>(null);
 
   /** Mensaje si los catálogos no se pudieron cargar. */
@@ -243,7 +276,10 @@ export class SecurityStep {
   /** Avisa al asistente cuando cambian las librerías de seguridad. */
   readonly dependenciesChange = outputFromObservable(toObservable(this.dependencies));
 
-  /** Al pasar a reactivo, quita lo que no funciona en ese modo. */
+  /**
+   * Al pasar a reactivo, quita lo que no funciona en ese modo; al pasar a
+   * solo SOAP, lo que solo sirve a la API REST.
+   */
   constructor() {
     effect(() => {
       const reactive = this.reactive();
@@ -252,6 +288,22 @@ export class SecurityStep {
         untracked(() => this.dropUnsupported());
       }
     });
+    effect(() => {
+      const soapOnly = this.soapOnly();
+      const loaded = this.mechanismList().length > 0;
+      if (soapOnly && loaded) {
+        untracked(() => this.dropRestOnly());
+      }
+    });
+  }
+
+  /**
+   * Documentación de un método en la guía de seguridad.
+   * @param mechanism método del catálogo
+   * @returns ruta del visor a su sección, o `null` si no tiene una
+   */
+  protected docUrlOf(mechanism: SecurityMechanismDefinition): string | null {
+    return securityMechanismDocUrl(mechanism.id);
   }
 
   /**
@@ -263,6 +315,9 @@ export class SecurityStep {
     if (this.reactive() && !mechanism.reactiveSupported) {
       return 'No funciona en proyectos reactivos.';
     }
+    if (this.soapOnly() && !mechanism.soapSupported) {
+      return 'Solo sirve para la API REST, y el proyecto solo tiene SOAP.';
+    }
     if (mechanism.role === 'ADD_ON' && this.apiId() === null) {
       return 'Necesita autenticación de la API.';
     }
@@ -273,6 +328,15 @@ export class SecurityStep {
         conflict(other, mechanism),
     );
     return clash ? `No se combina con ${clash.name}.` : null;
+  }
+
+  /**
+   * Indica si se muestra la nota «Solo para la API REST» en un método.
+   * @param mechanism método del catálogo
+   * @returns `true` con REST y SOAP si el método no sirve para SOAP
+   */
+  protected restOnlyNote(mechanism: SecurityMechanismDefinition): boolean {
+    return this.apiStyle() === 'REST_AND_SOAP' && !mechanism.soapSupported;
   }
 
   /**
@@ -405,10 +469,37 @@ export class SecurityStep {
   /** Quita lo que no funciona en reactivo y avisa qué se quitó. */
   private dropUnsupported(): void {
     const controls = this.form().controls;
+    const removed = this.dropMechanisms((mechanism) => !mechanism.reactiveSupported);
+    if (controls.issuer.enabled && controls.issuer.controls.type.value === 'OWN_SERVER' && this.ownServerReason() !== null) {
+      removed.push('Servidor de autorización propio');
+    }
+    this.syncIssuer();
+    if (removed.length > 0) {
+      this.notice.set(`Se quitó porque no funciona en proyectos reactivos: ${removed.join(', ')}.`);
+    }
+  }
+
+  /** Quita lo que solo sirve a la API REST y avisa qué se quitó. */
+  private dropRestOnly(): void {
+    const removed = this.dropMechanisms((mechanism) => !mechanism.soapSupported);
+    this.syncIssuer();
+    if (removed.length > 0) {
+      this.notice.set(`Se quitó porque solo sirve para la API REST y el proyecto solo tiene SOAP: ${removed.join(', ')}.`);
+    }
+  }
+
+  /**
+   * Quita de lo elegido los métodos que ya no se pueden usar; sin
+   * autenticación de la API, también los complementos.
+   * @param unusable indica si un método ya no se puede usar
+   * @returns nombres de los métodos quitados, en orden: API, login y complementos
+   */
+  private dropMechanisms(unusable: (mechanism: SecurityMechanismDefinition) => boolean): string[] {
+    const controls = this.form().controls;
     const removed: string[] = [];
     const keep = (id: string | null): string | null => {
       const mechanism = id ? this.find(id) : undefined;
-      if (mechanism && !mechanism.reactiveSupported) {
+      if (mechanism && unusable(mechanism)) {
         removed.push(mechanism.name);
         return null;
       }
@@ -419,12 +510,6 @@ export class SecurityStep {
     controls.addOnIds.setValue(
       controls.apiAuthenticationId.value ? controls.addOnIds.value.filter((id) => keep(id) !== null) : [],
     );
-    if (controls.issuer.enabled && controls.issuer.controls.type.value === 'OWN_SERVER' && this.ownServerReason() !== null) {
-      removed.push('Servidor de autorización propio');
-    }
-    this.syncIssuer();
-    if (removed.length > 0) {
-      this.notice.set(`Se quitó porque no funciona en proyectos reactivos: ${removed.join(', ')}.`);
-    }
+    return removed;
   }
 }

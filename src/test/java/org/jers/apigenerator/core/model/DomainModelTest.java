@@ -11,18 +11,24 @@ class DomainModelTest {
 
     @Test
     void anEmptyModelUsesTheDefaults() {
-        DomainModel model = new DomainModel(null, null, null, null);
+        DomainModel model = new DomainModel(null, null, null, null, null);
 
         assertThat(model).isEqualTo(DomainModel.empty());
         assertThat(model.idSettings()).isEqualTo(IdSettings.defaults());
         assertThat(model.audit()).isEqualTo(AuditFields.none());
         assertThat(model.superclasses()).isEmpty();
         assertThat(model.entities()).isEmpty();
+        assertThat(model.enums()).isEmpty();
     }
 
     @Test
-    void theShortConstructorHasNoSuperclasses() {
-        assertThat(new DomainModel(null, null, TestModels.clientsAndOrders().entities()).superclasses()).isEmpty();
+    void theShortConstructorsHaveNoSuperclassesNorEnums() {
+        DomainModel withoutSuperclasses = new DomainModel(null, null, TestModels.clientsAndOrders().entities());
+        DomainModel withoutEnums = new DomainModel(null, null, List.of(), List.of());
+
+        assertThat(withoutSuperclasses.superclasses()).isEmpty();
+        assertThat(withoutSuperclasses.enums()).isEmpty();
+        assertThat(withoutEnums.enums()).isEmpty();
     }
 
     @Test
@@ -33,6 +39,16 @@ class DomainModelTest {
         assertThat(model.findEntity("e-nada")).isEmpty();
         assertThat(model.findSuperclass("s-documento")).map(Superclass::name).contains("Documento");
         assertThat(model.findSuperclass("s-nada")).isEmpty();
+    }
+
+    @Test
+    void enumsAreFoundByTheirInternalId() {
+        ModelEnum status = new ModelEnum("n-estado", "EstadoPedido",
+                List.of(new EnumValue("v-1", "PENDIENTE", null)));
+        DomainModel model = new DomainModel(null, null, List.of(), List.of(), List.of(status));
+
+        assertThat(model.findEnum("n-estado")).contains(status);
+        assertThat(model.findEnum("n-nada")).isEmpty();
     }
 
     @Test
@@ -61,5 +77,20 @@ class DomainModelTest {
 
         assertThat(model.lineage("s-1")).extracting(Superclass::id).containsExactly("s-1");
         assertThat(model.lineage("s-a")).extracting(Superclass::id).containsExactly("s-a", "s-b");
+    }
+
+    @Test
+    void withoutErrorResponseItUsesTheFactoryOne() {
+        assertThat(new DomainModel(null, null, List.of()).errorResponse()).isEqualTo(ErrorResponse.defaults());
+        assertThat(DomainModel.empty().errorResponse()).isEqualTo(ErrorResponse.defaults());
+    }
+
+    @Test
+    void theFullConstructorKeepsACustomErrorResponse() {
+        ErrorResponse custom = new ErrorResponse("ApiError", null, null, List.of(), null);
+
+        DomainModel model = new DomainModel(null, null, List.of(), List.of(), List.of(), custom);
+
+        assertThat(model.errorResponse()).isEqualTo(custom);
     }
 }

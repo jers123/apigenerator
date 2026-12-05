@@ -1,0 +1,27 @@
+:host {
+  display: block;
+}
+
+.docs {
+  margin: 4px 0 0;
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.note {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--mat-sys-tertiary);
+  border-radius: 4px;
+  background: var(--mat-sys-surface-container-low);
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.note p {
+  margin: 0;
+}
+
+.note p + p {
+  margin-top: 4px;
+}

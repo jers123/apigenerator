@@ -7,6 +7,12 @@
   margin-bottom: 8px;
 }
 
+.docs {
+  margin: 0 0 12px;
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant);
+}
+
 .section + .section {
   margin-top: 16px;
 }
@@ -17,10 +23,20 @@
   color: var(--mat-sys-primary);
 }
 
+.combination {
+  width: 320px;
+}
+
 .styles {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: 4px 16px;
+}
+
+.style {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
 }
 
 .style-label,
@@ -33,6 +49,23 @@
   color: var(--mat-sys-on-surface-variant);
 }
 
+.help {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  border: 1px solid var(--mat-sys-outline);
+  border-radius: 999px;
+  font: var(--mat-sys-label-small);
+  color: var(--mat-sys-primary);
+  text-decoration: none;
+}
+
+.style .help {
+  margin-top: 12px;
+}
+
 .hint {
   margin: 6px 0 0;
   font: var(--mat-sys-body-small);
@@ -41,6 +74,7 @@
 
 .info,
 .notice,
+.warning,
 .error {
   margin: 0 0 8px;
   padding: 8px 12px;
@@ -53,7 +87,8 @@
   color: var(--mat-sys-on-secondary-container);
 }
 
-.notice {
+.notice,
+.warning {
   background: var(--mat-sys-tertiary-container);
   color: var(--mat-sys-on-tertiary-container);
 }

@@ -11,20 +11,54 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class GenerationOptionsTest {
 
+	private static final TestStyle NAMED = new TestStyle(Set.of(TestFeature.DISPLAY_NAME));
+
 	@Test
-	void theShortConstructorAsksForNoDiagramsAndNoPostman() {
+	void theShortConstructorAsksForNoDiagramsNoPostmanAndTheBasicStyles() {
 		GenerationOptions options = new GenerationOptions(true, false, ConfigFormat.YAML);
 
 		assertThat(options.diagrams()).isEmpty();
 		assertThat(options.postman()).isEqualTo(PostmanOptions.disabled());
+		assertThat(options.codeStyle()).isEqualTo(CodeStyle.basic());
+		assertThat(options.testStyle()).isEqualTo(TestStyle.none());
 	}
 
 	@Test
-	void missingDiagramsOrPostmanMeanNone() {
-		GenerationOptions options = new GenerationOptions(true, true, ConfigFormat.YAML, null, null);
+	void missingDiagramsPostmanOrStylesMeanNoneAndTheBasicStyles() {
+		GenerationOptions options = new GenerationOptions(true, true, ConfigFormat.YAML, null, null, null, null);
 
 		assertThat(options.diagrams()).isEmpty();
 		assertThat(options.postman().enabled()).isFalse();
+		assertThat(options.codeStyle()).isEqualTo(CodeStyle.basic());
+		assertThat(options.testStyle()).isEqualTo(TestStyle.none());
+	}
+
+	@Test
+	void theFiveAndSixArgumentConstructorsUseTheBasicStyles() {
+		assertThat(new GenerationOptions(true, true, ConfigFormat.YAML, null, null).codeStyle())
+				.isEqualTo(CodeStyle.basic());
+		assertThat(new GenerationOptions(true, true, ConfigFormat.YAML, null, null, null).testStyle())
+				.isEqualTo(TestStyle.none());
+	}
+
+	@Test
+	void theCodeStyleIsKept() {
+		CodeStyle style = new CodeStyle(DataClassStyle.CLASS, Set.of(JavaFeature.TEXT_BLOCKS));
+
+		assertThat(new GenerationOptions(true, true, ConfigFormat.YAML, null, null, style).codeStyle())
+				.isEqualTo(style);
+	}
+
+	@Test
+	void theTestStyleIsKeptWhenTestsAreGenerated() {
+		assertThat(new GenerationOptions(true, true, ConfigFormat.YAML, null, null, null, NAMED).testStyle())
+				.isEqualTo(NAMED);
+	}
+
+	@Test
+	void withoutTestsTheTestStyleIsEmpty() {
+		assertThat(new GenerationOptions(true, false, ConfigFormat.YAML, null, null, null, NAMED).testStyle())
+				.isEqualTo(TestStyle.none());
 	}
 
 	@Test

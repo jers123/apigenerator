@@ -1,0 +1,31 @@
+<h3 class="title">Estilo de las pruebas</h3>
+<p class="docs" data-testid="test-docs">
+  Documentación:
+  <a [href]="generatorUrl" target="_blank" rel="noopener" data-testid="test-generator-doc">Qué usa el generador</a> ·
+  <a [href]="automaticUrl" target="_blank" rel="noopener" data-testid="test-automatic-doc">Lo que se decide solo</a> ·
+  <a [href]="docUrl" target="_blank" rel="noopener" data-testid="test-doc">Guía de anotaciones</a>
+</p>
+<p class="hint" data-testid="test-automatic-hint">
+  Siempre se usan Mockito en los servicios, AssertJ en las aserciones y MockMvcTester o WebTestClient en los
+  controladores, según el proyecto.
+</p>
+
+<ul class="features">
+  @for (row of rows(); track row.option.value) {
+  <li class="feature" [class.feature--blocked]="row.problem !== null"
+    [attr.data-testid]="'test-feature-' + row.option.value">
+    <mat-checkbox [checked]="row.checked" [disabled]="row.problem !== null"
+      (change)="toggle(row.option.value, $event.checked)">
+      {{ row.option.label }}
+    </mat-checkbox>
+    @if (row.docUrl; as url) {
+    <a class="help" [href]="url" target="_blank" rel="noopener" [attr.aria-label]="'Documentación de ' + row.option.label"
+      [attr.data-testid]="'test-feature-doc-' + row.option.value">?</a>
+    }
+    <span class="description">{{ row.option.description }}</span>
+    @if (row.problem; as problem) {
+    <span class="reason" [attr.data-testid]="'test-feature-reason-' + row.option.value">{{ problem }}</span>
+    }
+  </li>
+  }
+</ul>

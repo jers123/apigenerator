@@ -10,6 +10,11 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 
 class DependencyTest {
 
+    private static Dependency gradlePlugin(final String pluginId) {
+        return new Dependency("Spring Boot Gradle Plugin", "org.springframework.boot", "spring-boot-gradle-plugin",
+                null, DependencyKind.PLUGIN, null, null, pluginId, true, false);
+    }
+
     @Test
     void validLibraryExposesItsCoordinates() {
         Dependency lombok = CatalogFixtures.library("Lombok");
@@ -73,5 +78,40 @@ class DependencyTest {
         assertThat(starter.followsSpringBootVersion()).isTrue();
         assertThat(parent.followsSpringBootVersion()).isFalse();
         assertThat(CatalogFixtures.library("Lombok").followsSpringBootVersion()).isFalse();
+    }
+
+    // ── Id de plugin de Gradle ───────────────────────────────────────
+
+    @Test
+    void theShortConstructorLeavesNoGradlePluginId() {
+        assertThat(CatalogFixtures.library("Lombok").gradlePluginId()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"org.springframework.boot", "io.spring.dependency-management", "com.google.cloud.tools.jib"})
+    void aPluginKeepsItsGradleId(final String pluginId) {
+        Dependency plugin = gradlePlugin(pluginId);
+
+        assertThat(plugin.gradlePluginId()).isEqualTo(pluginId);
+        assertThat(plugin.coordinates()).isEqualTo("org.springframework.boot:spring-boot-gradle-plugin");
+        assertThat(plugin.followsSpringBootVersion()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {" ", "org..boot", ".boot", "boot.", "org boot", "id 'org.springframework.boot'"})
+    void anInvalidGradlePluginIdIsRejected(final String pluginId) {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> gradlePlugin(pluginId))
+                .withMessageContaining("gradlePluginId");
+    }
+
+    @Test
+    void onlyPluginsCarryAGradlePluginId() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> new Dependency("Lombok", "org.projectlombok", "lombok", null,
+                        DependencyKind.LIBRARY, MavenScope.COMPILE, GradleScope.COMPILE_ONLY,
+                        "io.freefair.lombok", true, false))
+                .withMessageContaining("Lombok")
+                .withMessageContaining("gradlePluginId");
     }
 }

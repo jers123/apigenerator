@@ -75,6 +75,13 @@
     @if (foreignKeyHint(id); as hint) {
     <p class="hint" [attr.data-testid]="'relation-fk-hint-' + id">{{ hint }}</p>
     }
+
+    @if (subresourceAllowed(r.cardinality.value)) {
+    <mat-checkbox [checked]="r.subresource.value" (change)="setSubresource(relation, $event.checked)"
+      [attr.data-testid]="'relation-subresource-' + id">
+      Sub‑recurso: {{ subresourceHint(relation) }}
+    </mat-checkbox>
+    }
   </div>
 
   @for (issue of issuesOf(id); track $index) {

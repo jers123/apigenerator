@@ -31,6 +31,12 @@ export const routes: Routes = [
     loadComponent: () => import('./security/security-admin/security-admin').then((m) => m.SecurityAdmin),
   },
   {
+    path: 'docs',
+    pathMatch: 'full',
+    title: 'Documentación · API Generator',
+    loadComponent: () => import('./docs/doc-list/doc-list').then((m) => m.DocList),
+  },
+  {
     path: 'docs/:name',
     title: 'Documentación · API Generator',
     loadComponent: () => import('./docs/doc-page/doc-page').then((m) => m.DocPage),

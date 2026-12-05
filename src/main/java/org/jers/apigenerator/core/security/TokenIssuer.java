@@ -28,6 +28,9 @@ public sealed interface TokenIssuer permits TokenIssuer.OwnAuthorizationServer, 
         /**
          * Valida el id y protege los valores, descartando claves o valores nulos.
          *
+         * @param providerId id del proveedor en el catálogo, con formato de slug
+         * @param values     valor de cada parámetro del proveedor, por clave;
+         *                   {@code null} equivale a ninguno
          * @throws org.jers.apigenerator.core.common.DomainValidationException
          *         si el id no tiene formato de slug
          */

@@ -2,9 +2,12 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, signal } f
 import { rxResource } from '@angular/core/rxjs-interop';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatSelectModule } from '@angular/material/select';
 import { MatRadioModule } from '@angular/material/radio';
-import { ArchitectureStyle, ArchitectureStyleInfo, Compatibility, DesignPatternInfo, ModuleLayout, ModuleLayoutInfo, PatternFamily } from '../project.models';
+import { ARCHITECTURE_DOCS, combinationDocUrl, COMPATIBILITY_MAP_URL, patternDocUrl, styleDocUrl, TOXIC_COMBINATIONS_URL } from './architecture-docs';
+import { ArchitectureStyle, ArchitectureStyleInfo, CanonicalCombinationInfo, Compatibility, DesignPatternId, DesignPatternInfo, ModuleLayout, ModuleLayoutInfo, PatternFamily, ToxicCombinationInfo } from '../project.models';
 import { ArchitectureForm } from '../project-form';
 import { ProjectApi } from '../project-api';
 import { problemMessage } from '../../shared/problem-detail';
@@ -28,14 +31,27 @@ const COMPATIBILITY_LABELS: Readonly<Record<Compatibility, string>> = {
 };
 
 /**
+ * Indica si dos listas de ids tienen los mismos elementos, sin importar el orden.
+ * @param a primera lista
+ * @param b segunda lista
+ * @returns `true` si tienen los mismos ids
+ */
+function sameIds(a: readonly DesignPatternId[], b: readonly DesignPatternId[]): boolean {
+  return a.length === b.length && a.every((id) => b.includes(id));
+}
+
+/**
  * Paso "Arquitectura" del asistente: estilo, reparto en módulos y patrones.
  *
- * Muestra todos los patrones, también los que no se pueden elegir, con su
- * compatibilidad con el estilo actual. Solo guarda en el formulario los
- * opcionales que marca el usuario; los nativos los agrega el servidor.
+ * Se puede partir de una combinación canónica, que fija el estilo y sus
+ * patrones opcionales. Muestra todos los patrones, también los que no se
+ * pueden elegir, con su compatibilidad con el estilo actual, y avisa de las
+ * combinaciones tóxicas. Solo guarda en el formulario los opcionales que
+ * marca el usuario; los nativos los agrega el servidor. Cada estilo, patrón
+ * y combinación enlaza a su sección de la documentación.
  */
 @Component({
-  imports: [MatButtonToggleModule, MatCheckboxModule, MatProgressBarModule, MatRadioModule],
+  imports: [MatButtonToggleModule, MatCheckboxModule, MatFormFieldModule, MatProgressBarModule, MatRadioModule, MatSelectModule],
   selector: 'app-architecture-step',
   styleUrl: './architecture-step.css',
   templateUrl: './architecture-step.html',
@@ -51,6 +67,15 @@ export class ArchitectureStep {
   /** Texto de cada marca de compatibilidad. */
   protected readonly compatibilityLabels = COMPATIBILITY_LABELS;
 
+  /** Enlaces a los tres documentos. */
+  protected readonly docs = ARCHITECTURE_DOCS;
+
+  /** Enlace al mapa de compatibilidad. */
+  protected readonly compatibilityMapUrl = COMPATIBILITY_MAP_URL;
+
+  /** Enlace a las combinaciones tóxicas. */
+  protected readonly toxicDocUrl = TOXIC_COMBINATIONS_URL;
+
   /** Catálogo de estilos y patrones. */
   protected readonly catalog = rxResource({ stream: () => this.projectApi.architectures() });
 
@@ -64,9 +89,19 @@ export class ArchitectureStep {
     this.catalog.hasValue() ? this.catalog.value().layouts : [],
   );
 
+  /** Combinaciones canónicas, o vacía mientras carga. */
+  protected readonly combinations = computed<readonly CanonicalCombinationInfo[]>(() =>
+    this.catalog.hasValue() ? (this.catalog.value().combinations ?? []) : [],
+  );
+
   /** Todos los patrones, o vacía mientras carga. */
   private readonly patterns = computed<readonly DesignPatternInfo[]>(() =>
     this.catalog.hasValue() ? this.catalog.value().patterns : [],
+  );
+
+  /** Combinaciones tóxicas, o vacía mientras carga. */
+  private readonly toxicCombinations = computed<readonly ToxicCombinationInfo[]>(() =>
+    this.catalog.hasValue() ? (this.catalog.value().toxicCombinations ?? []) : [],
   );
 
   /** Patrones agrupados por familia, en el orden del catálogo. */
@@ -135,6 +170,62 @@ export class ArchitectureStep {
   }
 
   /**
+   * Combinación canónica que coincide con lo elegido: mismo estilo y los
+   * mismos patrones opcionales.
+   * @returns la combinación, o `null` si lo elegido es personalizado
+   */
+  protected matchingCombination(): CanonicalCombinationInfo | null {
+    const style = this.style();
+    const chosen = this.form().controls.patterns.value;
+    return this.combinations().find((combination) => combination.style === style
+      && sameIds(combination.patterns, chosen)) ?? null;
+  }
+
+  /**
+   * Combinaciones tóxicas de lo elegido; misma regla que `ToxicCombination`
+   * del backend.
+   * @returns las que tienen todos sus patrones en el proyecto sin ser todos
+   *   nativos del estilo, en el orden del catálogo
+   */
+  protected toxicWarnings(): readonly ToxicCombinationInfo[] {
+    const byId = new Map(this.patterns().map((pattern) => [pattern.id, pattern]));
+    const included = (id: DesignPatternId): boolean => {
+      const pattern = byId.get(id);
+      return pattern !== undefined && this.isChecked(pattern);
+    };
+    const native = (id: DesignPatternId): boolean => byId.get(id)?.compatibility[this.style()] === 'NATIVE';
+    return this.toxicCombinations().filter((toxic) =>
+      toxic.patterns.every(included) && !toxic.patterns.every(native));
+  }
+
+  /**
+   * Documentación de un estilo.
+   * @param style estilo
+   * @returns ruta del visor a su sección
+   */
+  protected styleDoc(style: ArchitectureStyle): string {
+    return styleDocUrl(style);
+  }
+
+  /**
+   * Documentación de un patrón.
+   * @param pattern patrón del catálogo
+   * @returns ruta del visor a su sección, o `null` si no se trata
+   */
+  protected patternDoc(pattern: DesignPatternInfo): string | null {
+    return patternDocUrl(pattern.id);
+  }
+
+  /**
+   * Documentación de una combinación.
+   * @param combination combinación canónica
+   * @returns ruta del visor a su sección, o `null` si no se conoce
+   */
+  protected combinationDoc(combination: CanonicalCombinationInfo): string | null {
+    return combinationDocUrl(combination.id);
+  }
+
+  /**
    * Marca o desmarca un patrón opcional.
    * @param pattern patrón del catálogo
    * @param checked nuevo estado de la casilla
@@ -143,6 +234,24 @@ export class ArchitectureStep {
     const control = this.form().controls.patterns;
     const others = control.value.filter((id) => id !== pattern.id);
     control.setValue(checked ? [...others, pattern.id] : others);
+  }
+
+  /**
+   * Parte de una combinación canónica: fija su estilo y reemplaza los
+   * patrones opcionales por los suyos.
+   * @param id id de la combinación, o `null` si se eligió «Personalizada»
+   */
+  protected applyCombination(id: string | null): void {
+    const combination = this.combinations().find((candidate) => candidate.id === id);
+    if (!combination) {
+      return;
+    }
+    this.chooseStyle(combination.style);
+    const optional = new Set(this.patterns()
+      .filter((pattern) => pattern.compatibility[combination.style] === 'COMPATIBLE')
+      .map((pattern) => pattern.id));
+    this.form().controls.patterns.setValue(combination.patterns.filter((pattern) => optional.has(pattern)));
+    this.removedNotice.set(null);
   }
 
   /**

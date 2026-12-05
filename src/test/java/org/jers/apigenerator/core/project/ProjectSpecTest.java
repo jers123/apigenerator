@@ -49,6 +49,18 @@ class ProjectSpecTest {
                 testDatabase, Map.of(), ProjectFixtures.architecture(), ProjectFixtures.options());
     }
 
+    private static ProjectSpec withStyle(final BuildSettings build, final JavaFeature... features) {
+        return new ProjectSpec(ProjectFixtures.metadata(), build, Set.of(), null, null, Map.of(),
+                ProjectFixtures.architecture(), new GenerationOptions(true, true, ConfigFormat.YAML, null, null,
+                new CodeStyle(DataClassStyle.RECORD, Set.of(features))));
+    }
+
+    private static ProjectSpec withTestStyle(final DatabaseConnection database, final DomainModel model,
+                                             final TestFeature... features) {
+        return withOptions(new GenerationOptions(true, true, ConfigFormat.YAML, null, null, null,
+                new TestStyle(Set.of(features))), database, model);
+    }
+
     private static DatabaseConnection postgresWithModule() {
         return new DatabaseConnection(POSTGRESQL_WITH_MODULE, "localhost", 5432, "clientes", "postgres", "secreto");
     }
@@ -243,5 +255,52 @@ class ProjectSpecTest {
                 .usesTestcontainers()).isFalse();
         assertThat(containerized(ContainerRuntime.DOCKER, postgresWithModule(), ProjectFixtures.postgres())
                 .usesTestcontainers()).as("motor de pruebas sin módulo").isFalse();
+    }
+
+    // ── Estilo del código Java ───────────────────────────────────────
+
+    @Test
+    void theCodeStyleMustFitTheBuild() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> withStyle(new BuildSettings(BuildTool.MAVEN, 17, Packaging.JAR, false, 8080),
+                        JavaFeature.SWITCH_PATTERNS))
+                .withMessageContaining("Java 21");
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> withStyle(ProjectFixtures.build(true), JavaFeature.VIRTUAL_THREADS))
+                .withMessageContaining("reactivo");
+    }
+
+    @Test
+    void aCodeStyleThatFitsIsKept() {
+        assertThat(withStyle(ProjectFixtures.build(false), JavaFeature.SWITCH_PATTERNS, JavaFeature.VIRTUAL_THREADS)
+                .options().codeStyle().features())
+                .containsExactly(JavaFeature.SWITCH_PATTERNS, JavaFeature.VIRTUAL_THREADS);
+    }
+
+    // ── Estilo de las pruebas ────────────────────────────────────────
+
+    @Test
+    void theTestStyleMustFitTheModelAndTheDatabase() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> withTestStyle(null, TestModels.clientsAndOrders(), TestFeature.ORDERED_INTEGRATION))
+                .withMessageContaining("integración");
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> withTestStyle(ProjectFixtures.postgres(), null, TestFeature.ARGUMENT_CAPTOR))
+                .withMessageContaining("entidad");
+    }
+
+    @Test
+    void aTestStyleThatFitsIsKept() {
+        assertThat(withTestStyle(ProjectFixtures.postgres(), TestModels.clientsAndOrders(),
+                TestFeature.ORDERED_INTEGRATION, TestFeature.PARAMETERIZED, TestFeature.DEFAULT_TIME_ZONE)
+                .options().testStyle().features())
+                .containsExactly(TestFeature.ORDERED_INTEGRATION, TestFeature.PARAMETERIZED,
+                        TestFeature.DEFAULT_TIME_ZONE);
+    }
+
+    @Test
+    void optionsWithoutRequirementsWorkWithoutAModel() {
+        assertThat(withTestStyle(null, null, TestFeature.DISPLAY_NAME, TestFeature.TAGS, TestFeature.SUITE,
+                TestFeature.COVERAGE).options().testStyle().features()).hasSize(4);
     }
 }

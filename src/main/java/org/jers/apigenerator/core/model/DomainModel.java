@@ -10,47 +10,83 @@ import java.util.Set;
 /**
  * Modelo de dominio completo del proyecto.
  *
- * @param idSettings   tipo, generación y ubicación del id de todas las entidades
- * @param audit        campos de auditoría; van donde va el id
- * @param superclasses superclases con {@code @MappedSuperclass}, en el orden en que se muestran
- * @param entities     entidades, en el orden en que se muestran
+ * @param idSettings    tipo, generación y ubicación del id de todas las entidades
+ * @param audit         campos de auditoría; van donde va el id
+ * @param superclasses  superclases con {@code @MappedSuperclass}, en el orden en que se muestran
+ * @param entities      entidades, en el orden en que se muestran
+ * @param enums         enums que usan los atributos, en el orden en que se muestran
+ * @param errorResponse DTO de error de la API y los casos que atiende;
+ *                      {@code null} usa el de fábrica
  */
 public record DomainModel(
         IdSettings idSettings,
         AuditFields audit,
         List<Superclass> superclasses,
-        List<Entity> entities) {
+        List<Entity> entities,
+        List<ModelEnum> enums,
+        ErrorResponse errorResponse) {
 
     /**
      * Completa los valores por defecto y protege las listas.
      *
-     * @throws NullPointerException si alguna superclase o entidad es {@code null}
+     * @throws NullPointerException si alguna superclase, entidad o enum es {@code null}
      */
     public DomainModel {
         idSettings = idSettings == null ? IdSettings.defaults() : idSettings;
         audit = audit == null ? AuditFields.none() : audit;
         superclasses = superclasses == null ? List.of() : List.copyOf(superclasses);
         entities = entities == null ? List.of() : List.copyOf(entities);
+        enums = enums == null ? List.of() : List.copyOf(enums);
+        errorResponse = errorResponse == null ? ErrorResponse.defaults() : errorResponse;
     }
 
     /**
-     * Crea un modelo sin superclases.
+     * Crea un modelo con el DTO de error de fábrica.
+     *
+     * @param idSettings   tipo, generación y ubicación del id
+     * @param audit        campos de auditoría
+     * @param superclasses superclases
+     * @param entities     entidades
+     * @param enums        enums
+     */
+    public DomainModel(final IdSettings idSettings, final AuditFields audit, final List<Superclass> superclasses,
+                       final List<Entity> entities, final List<ModelEnum> enums) {
+        this(idSettings, audit, superclasses, entities, enums, null);
+    }
+
+    /**
+     * Crea un modelo sin enums, con el DTO de error de fábrica.
+     *
+     * @param idSettings   tipo, generación y ubicación del id
+     * @param audit        campos de auditoría
+     * @param superclasses superclases
+     * @param entities     entidades
+     */
+    public DomainModel(final IdSettings idSettings, final AuditFields audit, final List<Superclass> superclasses,
+                       final List<Entity> entities) {
+        this(idSettings, audit, superclasses, entities, List.of(), null);
+    }
+
+    /**
+     * Crea un modelo sin superclases ni enums, con el DTO de error de fábrica.
      *
      * @param idSettings tipo, generación y ubicación del id
      * @param audit      campos de auditoría
      * @param entities   entidades
      */
     public DomainModel(final IdSettings idSettings, final AuditFields audit, final List<Entity> entities) {
-        this(idSettings, audit, List.of(), entities);
+        this(idSettings, audit, List.of(), entities, List.of(), null);
     }
 
     /**
      * Modelo vacío: el proyecto se genera sin CRUD.
      *
-     * @return modelo sin superclases ni entidades, con id por defecto y sin auditoría
+     * @return modelo sin superclases, entidades ni enums, con id por defecto,
+     *         sin auditoría y con el DTO de error de fábrica
      */
     public static DomainModel empty() {
-        return new DomainModel(IdSettings.defaults(), AuditFields.none(), List.of(), List.of());
+        return new DomainModel(IdSettings.defaults(), AuditFields.none(), List.of(), List.of(), List.of(),
+                ErrorResponse.defaults());
     }
 
     /**
@@ -73,6 +109,17 @@ public record DomainModel(
     public Optional<Superclass> findSuperclass(final String superclassId) {
         Objects.requireNonNull(superclassId, "superclassId es obligatorio");
         return superclasses.stream().filter(superclass -> superclass.id().equals(superclassId)).findFirst();
+    }
+
+    /**
+     * Busca un enum por su id interno.
+     *
+     * @param enumId id interno
+     * @return el enum, o vacío si no existe
+     */
+    public Optional<ModelEnum> findEnum(final String enumId) {
+        Objects.requireNonNull(enumId, "enumId es obligatorio");
+        return enums.stream().filter(modelEnum -> modelEnum.id().equals(enumId)).findFirst();
     }
 
     /**

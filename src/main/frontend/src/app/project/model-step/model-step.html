@@ -108,7 +108,7 @@
   (selectedIndexChange)="view.set($event)" data-testid="model-views">
   <mat-tab label="Editor">
     <div class="editor">
-      <nav class="lists" aria-label="Superclases y entidades">
+      <nav class="lists" aria-label="Superclases, entidades, enums y errores">
         @if (pendingDelete(); as pending) {
         <div class="confirm" role="alertdialog" data-testid="confirm-delete">
           <p class="confirm-text">¿Borrar {{ pending.label }}?</p>
@@ -174,6 +174,50 @@
         } @empty {
         <p class="hint">Sin entidades: el proyecto se genera sin CRUD.</p>
         }
+
+        <div class="list-header">
+          <h3 class="title">Enums</h3>
+          <button matButton type="button" (click)="newEnum()" data-testid="add-enum">+ Enum</button>
+        </div>
+        @for (item of enumItems(); track item.id) {
+        <div class="item" [class.selected]="isSelected('enum', item.id)" [attr.data-testid]="'enum-' + item.id">
+          <button type="button" class="item-name" (click)="select('enum', item.id)">
+            {{ item.name }}
+            <span class="item-extra">{{ item.valueCount }} {{ item.valueCount === 1 ? 'valor' : 'valores' }}</span>
+          </button>
+          @if (issueCounts().get(item.id); as count) {
+          @if (count.errors > 0) {
+          <span class="badge errors" [attr.data-testid]="'errors-' + item.id">⛔ {{ count.errors }}</span>
+          }
+          @if (count.warnings > 0) {
+          <span class="badge warnings" [attr.data-testid]="'warnings-' + item.id">⚠ {{ count.warnings }}</span>
+          }
+          }
+          <button matButton type="button" class="delete" (click)="askDelete('enum', item.id)"
+            [attr.aria-label]="'Borrar ' + item.name" [attr.data-testid]="'delete-enum-' + item.id">✕</button>
+        </div>
+        } @empty {
+        <p class="hint">Sin enums.</p>
+        }
+
+        <div class="list-header">
+          <h3 class="title">Errores</h3>
+        </div>
+        @let errors = errorsItem();
+        <div class="item" [class.selected]="isSelected('errors', errorsId)" data-testid="errors-item">
+          <button type="button" class="item-name" (click)="select('errors', errorsId)">
+            {{ errors.name }}
+            <span class="item-extra">{{ errors.detail }}</span>
+          </button>
+          @if (issueCounts().get(errorsId); as count) {
+          @if (count.errors > 0) {
+          <span class="badge errors" [attr.data-testid]="'errors-' + errorsId">⛔ {{ count.errors }}</span>
+          }
+          @if (count.warnings > 0) {
+          <span class="badge warnings" [attr.data-testid]="'warnings-' + errorsId">⚠ {{ count.warnings }}</span>
+          }
+          }
+        </div>
       </nav>
 
       <section class="detail">
@@ -225,7 +269,7 @@
           <mat-tab [label]="'Atributos (' + e.attributes.length + ')'">
             <div class="tab">
               <app-attribute-table [attributes]="e.attributes" [columns]="selectedColumns()" [issues]="allIssues()"
-                [engine]="engine()" />
+                [engine]="engine()" [enums]="modelEnums()" />
             </div>
           </mat-tab>
 
@@ -233,6 +277,12 @@
             <div class="tab">
               <app-relation-table [relations]="e.relations" [ownerId]="e.id.value" [entities]="entityItems()"
                 [mappings]="allMappings()" [incoming]="incoming()" [issues]="allIssues()" />
+            </div>
+          </mat-tab>
+
+          <mat-tab label="API">
+            <div class="tab">
+              <app-entity-api-editor [api]="e.api" [candidates]="lookupCandidates()" [routes]="selectedRoutes()" />
             </div>
           </mat-tab>
         </mat-tab-group>
@@ -263,12 +313,19 @@
           <mat-tab [label]="'Atributos (' + s.attributes.length + ')'">
             <div class="tab">
               <app-attribute-table [attributes]="s.attributes" [columns]="selectedColumns()" [issues]="allIssues()"
-                [engine]="engine()" />
+                [engine]="engine()" [enums]="modelEnums()" />
             </div>
           </mat-tab>
         </mat-tab-group>
+        } @else if (selectedEnum(); as modelEnum) {
+        <app-enum-editor [modelEnum]="modelEnum" [issues]="allIssues()" />
+        } @else if (selectedErrors()) {
+        <app-error-response-editor [errors]="model.controls.errorResponse" [issues]="allIssues()"
+          [examples]="errorExamples()" />
         } @else {
-        <p class="empty" data-testid="detail-empty">Elija una superclase o entidad de la lista, o cree una nueva.</p>
+        <p class="empty" data-testid="detail-empty">
+          Elija una superclase, entidad, enum o el DTO de error de la lista, o cree uno nuevo.
+        </p>
         }
 
         @if (selectedIssues().length > 0) {

@@ -178,4 +178,40 @@ class SecurityResolverTest {
                 .isThrownBy(() -> withSaml.resolve(api("saml", null), true))
                 .withMessageContaining("SAML");
     }
+
+    // ── API solo SOAP ────────────────────────────────────────────────
+
+    @Test
+    void withOnlySoapAnAddOnForRestIsRejectedNamingIt() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> resolver.resolve(api("http-basic", null, "cors"), false, false))
+                .withMessageContaining("solo sirven para la API REST")
+                .withMessageContaining("CORS")
+                .withMessageContaining("REST y SOAP");
+    }
+
+    @Test
+    void withOnlySoapABrowserLoginIsRejected() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> resolver.resolve(
+                        new SecuritySelection(null, "oidc-login", Set.of(), provider("github", Map.of())), false,
+                        false))
+                .withMessageContaining("OIDC Login");
+    }
+
+    @Test
+    void withOnlySoapTheApiAuthenticationAndTheOwnServerWork() {
+        ResolvedSecurity security = resolver.resolve(
+                api("oauth2-resource-server", new TokenIssuer.OwnAuthorizationServer()), false, false);
+
+        assertThat(security.mechanisms()).extracting(SecurityMechanism::id).containsExactly("oauth2-resource-server");
+        assertThat(security.generatesAuthorizationServer()).isTrue();
+    }
+
+    @Test
+    void withRestTheMechanismsForRestAreAccepted() {
+        ResolvedSecurity security = resolver.resolve(api("http-basic", null, "cors"), false, true);
+
+        assertThat(security.mechanisms()).extracting(SecurityMechanism::id).containsExactly("http-basic", "cors");
+    }
 }

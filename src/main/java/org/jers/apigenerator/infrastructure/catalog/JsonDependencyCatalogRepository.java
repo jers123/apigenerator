@@ -3,6 +3,7 @@ package org.jers.apigenerator.infrastructure.catalog;
 import lombok.extern.slf4j.Slf4j;
 import org.jers.apigenerator.core.catalog.DependencyCatalog;
 import org.jers.apigenerator.core.catalog.DependencyCatalogRepository;
+import org.jers.apigenerator.core.catalog.DependencyCategory;
 import org.jers.apigenerator.core.catalog.DependencyGroup;
 import org.jers.apigenerator.core.common.DomainValidationException;
 import org.jers.apigenerator.infrastructure.storage.JsonFileStore;
@@ -11,6 +12,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -25,9 +27,21 @@ import java.util.function.UnaryOperator;
  * indica el archivo y la causa. Después, el catálogo se sirve desde memoria
  * y cada cambio se escribe de forma atómica antes de publicarse.</p>
  *
- * <p>Un archivo de la versión 1, sin {@code schemaVersion}, recibe una sola
- * vez los grupos de fábrica agregados en la 2, salvo que ya tenga un grupo
- * con el mismo id o nombre. El resto del catálogo no cambia.</p>
+ * <p>Un archivo de una versión anterior se actualiza una sola vez, versión
+ * por versión:</p>
+ * <ul>
+ *   <li>a la 2: recibe los grupos de contenedores;</li>
+ *   <li>a la 3: recibe los grupos de suite y de cobertura, pasa a la
+ *   categoría {@link DependencyCategory#TEST} los grupos de pruebas que
+ *   siguen en {@link DependencyCategory#OTHER} y los junta después del
+ *   último grupo de esa categoría;</li>
+ *   <li>a la 4: recibe el grupo de Spring Web Services, justo después de
+ *   Spring Web o, si no lo tiene, al final.</li>
+ * </ul>
+ * <p>Un grupo de fábrica no se agrega si ya hay uno con el mismo id o
+ * nombre, y uno que el usuario cambió de categoría, o que ya no cumple la
+ * regla de los grupos de pruebas, no se mueve. El resto del catálogo no
+ * cambia.</p>
  */
 @Slf4j
 @Component
@@ -36,11 +50,32 @@ public class JsonDependencyCatalogRepository implements DependencyCatalogReposit
     /** Nombre del archivo dentro de la carpeta de datos. */
     static final String FILE_NAME = "dependency-catalog.json";
 
-    /** Versión del formato del archivo; la 2 agregó los grupos de contenedores. */
-    static final int SCHEMA_VERSION = 2;
+    /** Versión que agregó los grupos de contenedores. */
+    static final int VERSION_WITH_CONTAINERS = 2;
+
+    /** Versión que agregó la categoría de pruebas. */
+    static final int VERSION_WITH_TEST_CATEGORY = 3;
+
+    /** Versión que agregó el grupo de SOAP. */
+    static final int VERSION_WITH_SOAP = 4;
+
+    /** Versión vigente del formato del archivo. */
+    static final int SCHEMA_VERSION = VERSION_WITH_SOAP;
 
     /** Grupos de fábrica que aparecieron en la versión 2, en el orden en que se agregan. */
     static final List<String> GROUPS_ADDED_IN_2 = List.of("docker-compose", "testcontainers");
+
+    /** Grupos de fábrica que aparecieron en la versión 3, en el orden en que se agregan. */
+    static final List<String> GROUPS_ADDED_IN_3 = List.of("junit-platform-suite", "jacoco");
+
+    /** Grupos de fábrica que en la versión 3 pasaron de {@code OTHER} a {@code TEST}. */
+    static final List<String> TEST_GROUPS_IN_3 = List.of("mockito", "testcontainers", "junit-platform-suite", "jacoco");
+
+    /** Grupo de fábrica que apareció en la versión 4. */
+    static final String GROUP_ADDED_IN_4 = "spring-web-services";
+
+    /** Grupo detrás del cual se agrega el de la versión 4. */
+    static final String GROUP_BEFORE_SOAP = "spring-web";
 
     /** Archivo del catálogo. */
     private final JsonFileStore<CatalogFile> store;
@@ -66,10 +101,10 @@ public class JsonDependencyCatalogRepository implements DependencyCatalogReposit
         DependencyCatalog loaded = toCatalog(file, store.file().toString());
         if (version < SCHEMA_VERSION) {
             DependencyCatalog factory = toCatalog(store.readResource(defaults), defaults.getDescription());
-            loaded = withGroupsAddedIn2(loaded, factory);
+            loaded = migrate(loaded, factory, version);
             store.write(CatalogFile.of(loaded));
-            log.info("{} actualizado del formato {} al {}: se agregaron los grupos de fábrica nuevos",
-                    store.file(), version, SCHEMA_VERSION);
+            log.info("{} actualizado del formato {} al {}: grupos de fábrica nuevos", store.file(), version,
+                    SCHEMA_VERSION);
         }
         this.catalog = loaded;
     }
@@ -129,23 +164,163 @@ public class JsonDependencyCatalogRepository implements DependencyCatalogReposit
     }
 
     /**
-     * Agrega al final los grupos de fábrica de la versión 2 que el catálogo
-     * no tiene, ni por id ni por nombre.
+     * Aplica, en orden, los cambios de cada versión posterior a la del archivo.
      *
      * @param loaded  catálogo del usuario
      * @param factory catálogo de fábrica
+     * @param version versión del archivo leído
+     * @return catálogo en el formato vigente
+     */
+    private static DependencyCatalog migrate(final DependencyCatalog loaded, final DependencyCatalog factory,
+                                             final int version) {
+        DependencyCatalog result = loaded;
+        if (version < VERSION_WITH_CONTAINERS) {
+            result = withFactoryGroups(result, factory, GROUPS_ADDED_IN_2);
+        }
+        if (version < VERSION_WITH_TEST_CATEGORY) {
+            result = withTestGroupsTogether(withTestCategory(withFactoryGroups(result, factory, GROUPS_ADDED_IN_3)));
+        }
+        if (version < VERSION_WITH_SOAP) {
+            result = withFactoryGroupAfter(result, factory, GROUP_ADDED_IN_4, GROUP_BEFORE_SOAP);
+        }
+        return result;
+    }
+
+    /**
+     * Agrega al final los grupos de fábrica indicados que el catálogo no
+     * tiene, ni por id ni por nombre.
+     *
+     * @param loaded  catálogo del usuario
+     * @param factory catálogo de fábrica
+     * @param ids     ids de los grupos a agregar, en orden
      * @return catálogo con los grupos nuevos
      */
-    private static DependencyCatalog withGroupsAddedIn2(final DependencyCatalog loaded,
-                                                        final DependencyCatalog factory) {
+    private static DependencyCatalog withFactoryGroups(final DependencyCatalog loaded,
+                                                       final DependencyCatalog factory,
+                                                       final List<String> ids) {
         DependencyCatalog result = loaded;
-        for (String id : GROUPS_ADDED_IN_2) {
-            Optional<DependencyGroup> group = factory.findGroup(id);
-            if (group.isPresent() && result.findGroup(id).isEmpty() && !hasName(result, group.get().name())) {
+        for (String id : ids) {
+            Optional<DependencyGroup> group = newFactoryGroup(result, factory, id);
+            if (group.isPresent()) {
                 result = result.withGroupAdded(group.get());
             }
         }
         return result;
+    }
+
+    /**
+     * Agrega un grupo de fábrica justo después de otro grupo; si ese otro no
+     * está, al final. No lo agrega si el catálogo ya lo tiene, por id o por nombre.
+     *
+     * @param loaded   catálogo del usuario
+     * @param factory  catálogo de fábrica
+     * @param id       id del grupo a agregar
+     * @param anchorId id del grupo detrás del cual va
+     * @return catálogo con el grupo nuevo
+     */
+    private static DependencyCatalog withFactoryGroupAfter(final DependencyCatalog loaded,
+                                                           final DependencyCatalog factory,
+                                                           final String id, final String anchorId) {
+        Optional<DependencyGroup> group = newFactoryGroup(loaded, factory, id);
+        if (group.isEmpty()) {
+            return loaded;
+        }
+        List<DependencyGroup> groups = new ArrayList<>(loaded.groups());
+        int anchor = loaded.findGroup(anchorId).map(groups::indexOf).orElse(-1);
+        groups.add(anchor < 0 ? groups.size() : anchor + 1, group.get());
+        return new DependencyCatalog(groups);
+    }
+
+    /**
+     * Grupo de fábrica que el catálogo todavía no tiene.
+     *
+     * @param loaded  catálogo del usuario
+     * @param factory catálogo de fábrica
+     * @param id      id del grupo
+     * @return el grupo, o vacío si no está en fábrica o el catálogo ya tiene
+     *         uno con ese id o ese nombre
+     */
+    private static Optional<DependencyGroup> newFactoryGroup(final DependencyCatalog loaded,
+                                                             final DependencyCatalog factory, final String id) {
+        return factory.findGroup(id)
+                .filter(group -> loaded.findGroup(id).isEmpty() && !hasName(loaded, group.name()));
+    }
+
+    /**
+     * Pasa a la categoría de pruebas los grupos de pruebas de fábrica que
+     * siguen en {@code OTHER}.
+     *
+     * @param catalog catálogo
+     * @return catálogo con los grupos recategorizados
+     */
+    private static DependencyCatalog withTestCategory(final DependencyCatalog catalog) {
+        DependencyCatalog result = catalog;
+        for (String id : TEST_GROUPS_IN_3) {
+            Optional<DependencyGroup> group = result.findGroup(id);
+            if (group.isPresent() && group.get().category() == DependencyCategory.OTHER) {
+                result = reclassified(result, group.get());
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Cambia un grupo a la categoría de pruebas; si ya no cumple su regla,
+     * lo deja como está y lo avisa, para no impedir el arranque.
+     *
+     * @param catalog catálogo
+     * @param group   grupo a cambiar
+     * @return catálogo con el grupo cambiado, o el mismo si no se pudo
+     */
+    private static DependencyCatalog reclassified(final DependencyCatalog catalog, final DependencyGroup group) {
+        try {
+            return catalog.withGroupReplaced(new DependencyGroup(group.id(), group.name(), DependencyCategory.TEST,
+                    group.dependencies(), group.selectedByDefault(), group.requiresDatabase()));
+        } catch (DomainValidationException e) {
+            log.warn("El grupo '{}' sigue en Other: {}", group.id(), e.getMessage());
+            return catalog;
+        }
+    }
+
+    /**
+     * Junta los grupos de pruebas, en su orden, después del último grupo de
+     * {@code OTHER}; si no hay, antes del primero de base de datos; si
+     * tampoco hay, al final.
+     *
+     * @param catalog catálogo
+     * @return catálogo con los grupos de pruebas juntos
+     */
+    private static DependencyCatalog withTestGroupsTogether(final DependencyCatalog catalog) {
+        List<DependencyGroup> tests = catalog.groupsIn(DependencyCategory.TEST);
+        if (tests.isEmpty()) {
+            return catalog;
+        }
+        List<DependencyGroup> rest = new ArrayList<>(catalog.groups().stream()
+                .filter(group -> group.category() != DependencyCategory.TEST)
+                .toList());
+        rest.addAll(testBlockPosition(rest), tests);
+        return new DependencyCatalog(rest);
+    }
+
+    /**
+     * Posición donde van los grupos de pruebas.
+     *
+     * @param groups grupos sin los de pruebas
+     * @return índice después del último de {@code OTHER}, o el del primero de
+     *         base de datos, o el tamaño de la lista
+     */
+    private static int testBlockPosition(final List<DependencyGroup> groups) {
+        for (int i = groups.size() - 1; i >= 0; i--) {
+            if (groups.get(i).category() == DependencyCategory.OTHER) {
+                return i + 1;
+            }
+        }
+        for (int i = 0; i < groups.size(); i++) {
+            if (groups.get(i).category() == DependencyCategory.DATABASE) {
+                return i;
+            }
+        }
+        return groups.size();
     }
 
     /**

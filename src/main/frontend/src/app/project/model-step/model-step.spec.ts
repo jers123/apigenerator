@@ -59,6 +59,21 @@ describe('ModelStep', () => {
     ],
   };
 
+  /** El mismo modelo con el enum Estado, usado por Cliente › estado. */
+  const withEnum: DomainModel = {
+    ...model,
+    entities: [
+      entity('e-cliente', 'Cliente', {
+        attributes: [
+          attribute('a-nombre', 'nombre'),
+          { ...attribute('a-estado', 'estado'), type: { scalar: null, enumId: 'n-estado' } },
+        ],
+      }),
+      model.entities[1],
+    ],
+    enums: [{ id: 'n-estado', name: 'Estado', values: [{ id: 'v-activo', name: 'ACTIVO', label: null }] }],
+  };
+
   /** PostgreSQL: dos textos y un entero sirven como id; text y numeric(19,0) no. */
   const postgresql: DatabaseEngine = {
     id: 'postgresql', label: 'PostgreSQL', driverGroupId: 'postgresql-driver', embedded: false, defaultPort: 5432,
@@ -153,6 +168,12 @@ describe('ModelStep', () => {
     await settle();
   }
 
+  async function type(input: HTMLInputElement | null, value: string): Promise<void> {
+    input!.value = value;
+    input!.dispatchEvent(new Event('input'));
+    await settle();
+  }
+
   async function openTab(fixture: { nativeElement: unknown }, label: string): Promise<void> {
     await click([...page(fixture).querySelectorAll<HTMLElement>('.mdc-tab')].find((tab) =>
       tab.textContent?.includes(label)) ?? null);
@@ -193,10 +214,7 @@ describe('ModelStep', () => {
     expect(byTestId(fixture, 'detail-empty')).not.toBeNull();
 
     await click(byTestId(fixture, 'add-entity'));
-    const name = byTestId<HTMLInputElement>(fixture, 'entity-name')!;
-    name.value = 'Cliente';
-    name.dispatchEvent(new Event('input'));
-    await settle();
+    await type(byTestId<HTMLInputElement>(fixture, 'entity-name'), 'Cliente');
 
     expect(form.controls.entities.length).toBe(1);
     expect(form.controls.entities.at(0).controls.name.value).toBe('Cliente');
@@ -232,6 +250,14 @@ describe('ModelStep', () => {
     expect(byTestId<HTMLInputElement>(fixture, 'entity-table')!.placeholder).toBe('cliente');
     expect(byTestId<HTMLInputElement>(fixture, 'entity-path')!.placeholder).toBe('/clientes');
     expect(byTestId(fixture, 'entity-sequence')).toBeNull();
+  });
+
+  it('sin base de desarrollo ofrece los tipos del id en orden alfabético', async () => {
+    await render();
+
+    const options = (await openSelect('id-type')).map((o) => o.textContent?.trim());
+
+    expect(options).toEqual(['Integer', 'Long', 'Short', 'String', 'UUID']);
   });
 
   it('sin base de desarrollo, al elegir UUID como tipo cambia a una estrategia compatible', async () => {
@@ -476,5 +502,186 @@ describe('ModelStep', () => {
 
     expect(byTestId(fixture, 'entity-e-cliente')?.classList).toContain('selected');
     expect(byTestId(fixture, 'attribute-name-a-nombre')).not.toBeNull();
+  });
+
+  describe('enums', () => {
+    it('al agregar un enum lo elige y permite escribir su nombre y su primer valor', async () => {
+      const { fixture, form } = await render();
+      expect(page(fixture).querySelector('.lists')?.textContent).toContain('Sin enums.');
+
+      await click(byTestId(fixture, 'add-enum'));
+      await type(byTestId<HTMLInputElement>(fixture, 'enum-name'), 'Estado');
+      await click(byTestId(fixture, 'add-enum-value'));
+
+      const [modelEnum] = form.controls.enums.getRawValue();
+      expect(modelEnum.name).toBe('Estado');
+      expect(modelEnum.values).toHaveLength(1);
+      expect(byTestId(fixture, `enum-${modelEnum.id}`)?.classList).toContain('selected');
+      expect(byTestId(fixture, `enum-${modelEnum.id}`)?.textContent).toContain('1 valor');
+      await validated();
+    });
+
+    it('las tablas de atributos ofrecen los enums del modelo', async () => {
+      const { fixture } = await render(withEnum);
+
+      await selectEntity(fixture, 'e-cliente');
+      await openTab(fixture, 'Atributos (2)');
+
+      expect(byTestId(fixture, 'attribute-type-a-estado')?.textContent).toContain('Estado (enum)');
+    });
+
+    it('borrar un enum en uso nombra sus atributos y, con base de datos, les da el String predeterminado', async () => {
+      const { fixture, form } = await render(withEnum, [], valid, { engineId: 'postgresql', engine: postgresql });
+
+      await click(byTestId(fixture, 'delete-enum-n-estado'));
+      expect(byTestId(fixture, 'confirm-delete')?.textContent).toContain('¿Borrar el enum Estado?');
+      expect(byTestId(fixture, 'confirm-delete')?.textContent).toContain('Este atributo pasará a String: Cliente › estado.');
+
+      await click(byTestId(fixture, 'confirm-delete-yes'));
+
+      const estado = form.controls.entities.at(0).controls.attributes.at(1).controls;
+      expect(form.controls.enums.length).toBe(0);
+      expect(estado.enumId.value).toBeNull();
+      expect(estado.type.value).toBe('STRING');
+      expect(estado.sqlType.value).toBe('varchar({length})');
+      await validated();
+    });
+
+    it('sin base de datos, al borrar un enum sus atributos pasan a String sin tipo SQL', async () => {
+      const { fixture, form } = await render(withEnum);
+
+      await click(byTestId(fixture, 'delete-enum-n-estado'));
+      await click(byTestId(fixture, 'confirm-delete-yes'));
+
+      const estado = form.controls.entities.at(0).controls.attributes.at(1).controls;
+      expect(estado.enumId.value).toBeNull();
+      expect(estado.sqlType.value).toBeNull();
+      await validated();
+    });
+
+    it('borrar un enum sin uso no anuncia cambios en atributos', async () => {
+      const { fixture } = await render({ ...model, enums: withEnum.enums });
+
+      await click(byTestId(fixture, 'delete-enum-n-estado'));
+
+      expect(byTestId(fixture, 'confirm-delete')?.textContent).not.toContain('String');
+    });
+
+    it('los problemas de los valores cuentan en su enum y llevan a él', async () => {
+      const { fixture } = await render(withEnum, [], {
+        ...valid,
+        valid: false,
+        issues: [{ severity: 'ERROR', elementId: 'v-activo', location: 'Estado › ACTIVO', message: 'Mal escrito' }],
+      });
+      expect(byTestId(fixture, 'errors-n-estado')?.textContent).toContain('1');
+
+      await click(byTestId(fixture, 'problem-0'));
+
+      expect(byTestId(fixture, 'enum-n-estado')?.classList).toContain('selected');
+      expect(byTestId(fixture, 'enum-value-v-activo')?.textContent).toContain('Mal escrito');
+    });
+  });
+
+  describe('API', () => {
+    /** Cliente con nombre y un email único; la superclase Auditable aporta un código único. */
+    const withUnique: DomainModel = {
+      ...model,
+      superclasses: [
+        { ...model.superclasses[0], attributes: [{ ...attribute('a-codigo', 'codigo'), unique: true }] },
+        model.superclasses[1],
+      ],
+      entities: [
+        entity('e-cliente', 'Cliente', {
+          superclassId: 's-auditable',
+          attributes: [attribute('a-nombre', 'nombre'), { ...attribute('a-email', 'email'), unique: true }],
+        }),
+        model.entities[1],
+      ],
+    };
+
+    /** Resultado con las rutas de Cliente. */
+    const withRoutes: ModelValidationResult = {
+      ...valid,
+      entities: [{
+        entityId: 'e-cliente', tableName: 'cliente', resourcePath: '/clientes', sequenceName: 'cliente_seq',
+        columns: {}, inverses: [],
+        routes: [
+          { httpMethod: 'GET', path: '/clientes', successStatus: 200, description: 'Listar', sourceId: null },
+          { httpMethod: 'DELETE', path: '/clientes/{id}', successStatus: 204, description: 'Borrar', sourceId: null },
+        ],
+      }],
+    };
+
+    it('muestra las rutas del servidor y solo ofrece búsqueda a los atributos únicos', async () => {
+      const { fixture, form } = await render(withUnique, [], withRoutes);
+
+      await selectEntity(fixture, 'e-cliente');
+      await openTab(fixture, 'API');
+
+      expect(byTestId(fixture, 'route-0')?.textContent).toContain('/clientes');
+      expect(byTestId(fixture, 'route-1')?.textContent).toContain('204');
+      expect(byTestId(fixture, 'lookup-a-nombre')).toBeNull();
+
+      await click(byTestId(fixture, 'lookup-a-email')!.querySelector<HTMLElement>('input'));
+
+      expect(form.controls.entities.at(0).controls.api.controls.lookupAttributeIds.value).toEqual(['a-email']);
+      await validated();
+    });
+
+    it('también ofrece búsqueda a los atributos únicos heredados, antes que los propios', async () => {
+      const { fixture } = await render(withUnique, [], withRoutes);
+
+      await selectEntity(fixture, 'e-cliente');
+      await openTab(fixture, 'API');
+
+      const lookups = [...page(fixture).querySelectorAll<HTMLElement>('[data-testid^="lookup-"]')]
+        .map((element) => element.dataset['testid']);
+      expect(lookups).toEqual(['lookup-a-codigo', 'lookup-a-email']);
+    });
+  });
+
+  describe('errores', () => {
+    async function openErrors(fixture: { nativeElement: unknown }): Promise<void> {
+      await click(page(fixture).querySelector<HTMLElement>('[data-testid="errors-item"] .item-name'));
+    }
+
+    it('el DTO de error se edita en su sección y muestra los ejemplos del servidor', async () => {
+      const { fixture, form } = await render(model, [], {
+        ...valid,
+        errorExamples: [{ label: 'Recurso no existe', status: 404, body: { status: 404 } }],
+      });
+      expect(byTestId(fixture, 'errors-item')?.textContent).toContain('ErrorResponse');
+      expect(byTestId(fixture, 'errors-item')?.textContent).toContain('6 campos · 8 casos activos');
+
+      await openErrors(fixture);
+      expect(byTestId(fixture, 'errors-item')?.classList).toContain('selected');
+      expect(byTestId(fixture, 'error-example-0')?.textContent).toContain('Recurso no existe · 404');
+
+      await type(byTestId<HTMLInputElement>(fixture, 'error-class-name'), 'ApiError');
+
+      expect(form.controls.errorResponse.controls.className.value).toBe('ApiError');
+      expect(byTestId(fixture, 'errors-item')?.textContent).toContain('ApiError');
+      await validated();
+    });
+
+    it('los problemas del DTO cuentan en su sección y llevan a ella', async () => {
+      const { fixture } = await render(model, [], {
+        ...valid,
+        valid: false,
+        issues: [
+          { severity: 'ERROR', elementId: 'ef-path', location: 'ErrorResponse › path', message: 'Nombre repetido' },
+          { severity: 'WARNING', elementId: 'error-response', location: 'ErrorResponse', message: 'Clase rara' },
+        ],
+      });
+      expect(byTestId(fixture, 'errors-error-response')?.textContent).toContain('1');
+      expect(byTestId(fixture, 'warnings-error-response')?.textContent).toContain('1');
+
+      await click(byTestId(fixture, 'problem-0'));
+
+      expect(byTestId(fixture, 'errors-item')?.classList).toContain('selected');
+      expect(byTestId(fixture, 'error-field-ef-path')?.textContent).toContain('Nombre repetido');
+      expect(byTestId(fixture, 'error-general-issues')?.textContent).toContain('Clase rara');
+      expect(byTestId(fixture, 'selected-issues')).toBeNull();
+    });
   });
 });

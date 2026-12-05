@@ -10,10 +10,15 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * API de versiones: devuelve las versiones estables publicadas de varios
+ * artefactos a la vez. Los artefactos Maven se consultan en Maven Central y
+ * la distribución de Gradle en services.gradle.org.
+ */
 @RestController
 @RequestMapping("/api/v1/versions")
 @RequiredArgsConstructor
-@Tag(name = "Versiones", description = "Versiones estables publicadas en Maven Central")
+@Tag(name = "Versiones", description = "Versiones estables publicadas en Maven Central y de Gradle")
 public class VersionController {
 
     /** Caso de uso de consulta de versiones. */

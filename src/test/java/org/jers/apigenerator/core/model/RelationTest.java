@@ -39,4 +39,11 @@ class RelationTest {
                 .isThrownBy(() -> new Relation("r-1", "cliente", "e-cliente", null, true, null, null, null))
                 .withMessageContaining("cardinality");
     }
+
+    @Test
+    void theSubresourceIsOffUnlessTurnedOn() {
+        assertThat(relation("pedidos").subresource()).isFalse();
+        assertThat(new Relation("r-1", "cliente", "e-cliente", Cardinality.MANY_TO_ONE, true, "pedidos", null, null,
+                true).subresource()).isTrue();
+    }
 }

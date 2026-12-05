@@ -12,12 +12,13 @@ import java.util.List;
 /**
  * Configura Spring MVC para servir la aplicación Angular empaquetada.
  *
- * <p>Los archivos que existen en {@code classpath:/static/} se entregan tal
- * cual (JS, CSS, imágenes, documentos). Una ruta de Angular, sin extensión y
- * fuera de la API y de la documentación OpenAPI, se responde con
- * {@code index.html} para que el enrutador la resuelva en el navegador. Un
- * archivo que no existe, como {@code docs/x.md}, responde 404 en lugar de
- * {@code index.html}.</p>
+ * <p>Una ruta de Angular, sin extensión y fuera de la API y de la
+ * documentación OpenAPI, se responde siempre con {@code index.html} para que
+ * el enrutador la resuelva en el navegador, aunque coincida con una carpeta
+ * del build: {@code /docs} es la lista de la documentación, no la carpeta
+ * {@code static/docs}. Los archivos con extensión que existen en
+ * {@code classpath:/static/} se entregan tal cual (JS, CSS, imágenes,
+ * documentos) y uno que no existe, como {@code docs/x.md}, responde 404.</p>
  */
 @Configuration
 public class SpaWebConfig implements WebMvcConfigurer {
@@ -53,7 +54,7 @@ public class SpaWebConfig implements WebMvcConfigurer {
     }
 
     /**
-     * Indica si una ruta que no existe como archivo es una ruta de Angular.
+     * Indica si una ruta es de Angular.
      *
      * @param resourcePath ruta relativa pedida por el navegador, sin la barra inicial
      * @return {@code true} si no es de la API ni de OpenAPI y su último
@@ -68,32 +69,29 @@ public class SpaWebConfig implements WebMvcConfigurer {
     }
 
     /**
-     * Resolvedor que entrega el recurso pedido si existe y, si es una ruta de
-     * Angular, la página {@code index.html}.
+     * Resolvedor que entrega {@code index.html} para las rutas de Angular y,
+     * para las demás, el archivo pedido si existe.
      */
-    private static final class SpaFallbackResolver extends PathResourceResolver {
+    static final class SpaFallbackResolver extends PathResourceResolver {
 
         /**
-         * Busca el recurso solicitado y aplica la regla de respaldo.
+         * Busca el recurso solicitado aplicando la regla de las rutas de Angular.
          *
          * @param resourcePath ruta relativa pedida por el navegador
          * @param location     ubicación base de los recursos estáticos
-         * @return el recurso encontrado, {@code index.html} como respaldo, o
-         *         {@code null} para responder 404
+         * @return {@code index.html} para una ruta de Angular, el archivo
+         *         pedido si existe, o {@code null} para responder 404
          * @throws IOException si falla el acceso al recurso
          */
         @Override
         protected Resource getResource(final String resourcePath, final Resource location)
                 throws IOException {
+            if (servesIndex(resourcePath)) {
+                Resource index = location.createRelative(INDEX_FILE);
+                return index.exists() ? index : null;
+            }
             Resource requested = location.createRelative(resourcePath);
-            if (requested.exists() && requested.isReadable()) {
-                return requested;
-            }
-            if (!servesIndex(resourcePath)) {
-                return null;
-            }
-            Resource index = location.createRelative(INDEX_FILE);
-            return index.exists() ? index : null;
+            return requested.exists() && requested.isReadable() ? requested : null;
         }
     }
 }

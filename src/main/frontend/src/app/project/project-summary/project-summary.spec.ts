@@ -1,11 +1,11 @@
 import { HttpRequest, provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
-import { ProjectSummary } from './project-summary';
-import { ProjectPlan, ProjectRequest } from "../project.models";
-import { EMPTY_DOMAIN_MODEL, ModelDiagrams } from "../../model/model.models";
 import { NO_CONSTRAINTS } from "../../model/model-form";
+import { DEFAULT_ERROR_RESPONSE, EMPTY_DOMAIN_MODEL, ModelDiagrams } from "../../model/model.models";
 import { MermaidRenderer } from "../../shared/mermaid-renderer";
+import { ProjectPlan, ProjectRequest } from "../project.models";
+import { ProjectSummary } from './project-summary';
 
 describe('ProjectSummary', () => {
   let http: HttpTestingController;
@@ -142,6 +142,8 @@ describe('ProjectSummary', () => {
     expect(text(fixture, 'summary-security')).toContain('http://localhost:9000');
     expect(text(fixture, 'summary-auth-server')).toContain('api-auth-server');
     expect(page(fixture).querySelector('[data-testid="summary-test-changes"]')).toBeNull();
+    expect(page(fixture).querySelector('[data-testid="summary-architecture-warnings"]')).toBeNull();
+    expect(page(fixture).querySelector('[data-testid="summary-code-style"]')).toBeNull();
     expect(page(fixture).querySelector<HTMLButtonElement>('[data-testid="generate"]')!.disabled).toBe(true);
   });
 
@@ -159,6 +161,56 @@ describe('ProjectSummary', () => {
     expect(text(fixture, 'summary-test-changes')).toContain('Cliente › nombre: «citext» no existe en H2');
   });
 
+  it('muestra los avisos de la arquitectura frente al modelo', async () => {
+    const fixture = await render(request);
+    http.expectOne('/api/v1/projects/plan').flush({
+      ...plan,
+      architectureWarnings: [{
+        severity: 'WARNING', elementId: null, location: 'Arquitectura',
+        message: 'HEXAGONAL con 1 entidad: los puertos y adaptadores pesan más que el dominio',
+      }],
+    });
+    await settle();
+
+    const warnings = text(fixture, 'summary-architecture-warnings');
+    expect(warnings).toContain('HEXAGONAL con 1 entidad');
+    expect(text(fixture, 'summary-architecture')).toContain(warnings);
+  });
+
+  it('muestra el estilo del código del plan; con Lombok en el proyecto, las clases lo usan', async () => {
+    const fixture = await render(request);
+    http.expectOne('/api/v1/projects/plan').flush({
+      ...plan,
+      options: { ...plan.options, codeStyle: { dataClasses: 'CLASS', features: ['TEXT_BLOCKS', 'VIRTUAL_THREADS'] } },
+    });
+    await settle();
+
+    expect(text(fixture, 'summary-code-style')).toContain('Clase con Lombok · text blocks, virtual threads');
+  });
+
+  it('sin Lombok las clases llevan sus métodos escritos', async () => {
+    const fixture = await render(request);
+    http.expectOne('/api/v1/projects/plan').flush({
+      ...plan,
+      dependencies: plan.dependencies.filter((dependency) => dependency.artifactId !== 'lombok'),
+      options: { ...plan.options, codeStyle: { dataClasses: 'CLASS', features: [] } },
+    });
+    await settle();
+
+    expect(text(fixture, 'summary-code-style')).toContain('Clase con métodos escritos · sin opciones');
+  });
+
+  it('con records muestra las características en el orden del backend', async () => {
+    const fixture = await render(request);
+    http.expectOne('/api/v1/projects/plan').flush({
+      ...plan,
+      options: { ...plan.options, codeStyle: { dataClasses: 'RECORD', features: ['MARKDOWN_JAVADOC', 'SEALED_EXCEPTIONS'] } },
+    });
+    await settle();
+
+    expect(text(fixture, 'summary-code-style')).toContain('record · sealed, Javadoc ///');
+  });
+
   it('muestra el contenedor, los diagramas y la colección Postman', async () => {
     const fixture = await render(request);
     http.expectOne('/api/v1/projects/plan').flush(plan);
@@ -167,6 +219,18 @@ describe('ProjectSummary', () => {
     expect(text(fixture, 'summary-container')).toContain('Docker · Dockerfile y compose.yaml');
     expect(text(fixture, 'summary-diagrams')).toContain('Entidad‑relación, Clases');
     expect(text(fixture, 'summary-postman')).toContain('Sí · solo colección · verifica los códigos de estado');
+  });
+
+  it('muestra la forma de exponer las APIs enviada; sin ella, REST', async () => {
+    const withoutStyle = await render(request);
+    http.expectOne('/api/v1/projects/plan').flush(plan);
+    await settle();
+    expect(text(withoutStyle, 'summary-api-style').trim()).toBe('REST');
+
+    const withBoth = await render({ ...request, build: { ...request.build, reactive: false, apiStyle: 'REST_AND_SOAP' } });
+    http.expectOne('/api/v1/projects/plan').flush(plan);
+    await settle();
+    expect(text(withBoth, 'summary-api-style').trim()).toBe('REST y SOAP');
   });
 
   it('sin contenedor, diagramas ni Postman lo dice así', async () => {
@@ -183,7 +247,7 @@ describe('ProjectSummary', () => {
     expect(text(fixture, 'summary-postman')).toContain('No');
   });
 
-  it('resume el modelo: entidades, atributos, id y auditoría', async () => {
+  it('resume el modelo: entidades, atributos, id, auditoría, rutas y errores de fábrica; sin enums no los menciona', async () => {
     const fixture = await render(request);
     http.expectOne('/api/v1/projects/plan').flush(plan);
     await settle();
@@ -193,6 +257,80 @@ describe('ProjectSummary', () => {
     expect(model).toContain('Long · Autoincremento (IDENTITY)');
     expect(model).toContain('En cada entidad');
     expect(model).toContain('createdAt');
+    expect(text(fixture, 'summary-routes')).toContain('5 rutas (5 operaciones)');
+    expect(text(fixture, 'summary-errors')).toContain('ErrorResponse · 6 campos · 8 casos activos');
+    expect(text(fixture, 'summary-errors')).not.toContain('excepción');
+    expect(page(fixture).querySelector('[data-testid="summary-enums"]')).toBeNull();
+  });
+
+  it('cuenta búsquedas, sub‑recursos, casos apagados y excepciones propias', async () => {
+    const [entity] = request.model.entities;
+    const fixture = await render({
+      ...request,
+      model: {
+        ...request.model,
+        entities: [{
+          ...entity,
+          attributes: [{ ...entity.attributes[0], unique: true }],
+          relations: [{
+            id: 'r-1', name: 'referidos', targetEntityId: 'e-1', cardinality: 'ONE_TO_MANY', required: false,
+            inverseName: null, joinColumn: null, joinTable: null, subresource: true,
+          }],
+          api: { operations: ['LIST', 'GET'], listing: 'PAGED', lookupAttributeIds: ['a-1'] },
+        }],
+        errorResponse: {
+          ...DEFAULT_ERROR_RESPONSE,
+          className: 'ApiError',
+          handlers: [
+            ...DEFAULT_ERROR_RESPONSE.handlers.map((h) => (h.kind === 'NOT_FOUND' ? { ...h, enabled: false } : h)),
+            {
+              id: 'h-1', kind: 'CUSTOM', enabled: true, status: 422, message: 'Saldo insuficiente',
+              exceptionClass: 'SaldoInsuficienteException',
+            },
+          ],
+        },
+      },
+    });
+    http.expectOne('/api/v1/projects/plan').flush(plan);
+    await settle();
+
+    expect(text(fixture, 'summary-routes')).toContain('4 rutas (2 operaciones, 1 búsqueda, 1 sub‑recurso)');
+    expect(text(fixture, 'summary-errors')).toContain('ApiError · 6 campos · 8 casos activos · 1 excepción propia');
+  });
+
+  it('con ProblemDetail muestra el formato y las propiedades extra en lugar de la clase', async () => {
+    const fixture = await render({
+      ...request,
+      model: { ...request.model, errorResponse: { ...DEFAULT_ERROR_RESPONSE, format: 'PROBLEM_DETAIL' } },
+    });
+    http.expectOne('/api/v1/projects/plan').flush(plan);
+    await settle();
+
+    const errors = text(fixture, 'summary-errors');
+    expect(errors).toContain('ProblemDetail (RFC 9457) · 2 propiedades extra · 8 casos activos');
+    expect(errors).not.toContain('ErrorResponse');
+  });
+
+  it('lista los enums con su número de valores', async () => {
+    const fixture = await render({
+      ...request,
+      model: {
+        ...request.model,
+        enums: [
+          {
+            id: 'n-1', name: 'EstadoPedido', values: [
+              { id: 'v-1', name: 'PENDIENTE', label: null },
+              { id: 'v-2', name: 'PAGADO', label: 'Pago recibido' },
+            ],
+          },
+          { id: 'n-2', name: 'Area', values: [{ id: 'v-3', name: 'VENTAS', label: null }] },
+        ],
+      },
+    });
+    http.expectOne('/api/v1/projects/plan').flush(plan);
+    await settle();
+
+    expect(text(fixture, 'summary-enums')).toContain('EstadoPedido (2 valores), Area (1 valor)');
   });
 
   it('con un tipo SQL elegido para el id lo muestra junto al tipo Java', async () => {
@@ -259,5 +397,35 @@ describe('ProjectSummary', () => {
     expect(call.request.body.versions).toEqual({ 'org.projectlombok:lombok': '1.18.42' });
     call.flush(plan);
     await settle();
+  });
+
+  it('muestra las opciones de estilo de las pruebas en el orden del backend', async () => {
+    const fixture = await render(request);
+    http.expectOne('/api/v1/projects/plan').flush({
+      ...plan,
+      options: { ...plan.options, testStyle: { features: ['COVERAGE', 'NESTED', 'DISPLAY_NAME'] } },
+    });
+    await settle();
+
+    expect(text(fixture, 'summary-tests')).toContain('Sí · @DisplayName, @Nested, JaCoCo');
+  });
+
+  it('con pruebas y sin opciones de estilo lo dice así', async () => {
+    const fixture = await render(request);
+    http.expectOne('/api/v1/projects/plan').flush(plan);
+    await settle();
+
+    expect(text(fixture, 'summary-tests')).toContain('Sí · sin opciones');
+  });
+
+  it('sin pruebas muestra No aunque el plan traiga un estilo', async () => {
+    const fixture = await render(request);
+    http.expectOne('/api/v1/projects/plan').flush({
+      ...plan,
+      options: { ...plan.options, unitTests: false, testStyle: { features: ['DISPLAY_NAME'] } },
+    });
+    await settle();
+
+    expect(text(fixture, 'summary-tests').trim()).toBe('No');
   });
 });

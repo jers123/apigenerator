@@ -6,11 +6,12 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
-import { mayRequireIssuer, mechanismForm, MechanismForm, toMechanismDefinition } from './mechanism-form';
-import { SECURITY_ROLE_LABELS, SECURITY_ROLES, SecurityMechanismDefinition } from '../security.models';
-import { SecurityApi } from '../security-api';
 import { DependencyRows } from '../../catalog/dependency-rows/dependency-rows';
 import { problemMessage } from '../../shared/problem-detail';
+import { RevealOn } from '../../shared/reveal-on';
+import { SecurityApi } from '../security-api';
+import { SECURITY_ROLE_LABELS, SECURITY_ROLES, SecurityMechanismDefinition } from '../security.models';
+import { mayRequireIssuer, mechanismForm, MechanismForm, toMechanismDefinition } from './mechanism-form';
 
 /** Se está creando un método nuevo. */
 interface CreatingMechanism {
@@ -31,13 +32,14 @@ type Editing = CreatingMechanism | EditingMechanism;
 
 /**
  * Pestaña para administrar los métodos de seguridad: su tipo, sus reglas de
- * combinación y las dependencias que agregan.
+ * combinación y las dependencias que agregan. La lista tiene su propio
+ * scroll y queda fija mientras se desplaza el detalle.
  */
 @Component({
-  imports: [ReactiveFormsModule, MatButtonModule, MatCheckboxModule, MatFormFieldModule, MatInputModule, MatSelectModule, DependencyRows],
+  imports: [ReactiveFormsModule, MatButtonModule, MatCheckboxModule, MatFormFieldModule, MatInputModule, MatSelectModule, DependencyRows, RevealOn],
   selector: 'app-mechanism-admin',
-  //styleUrl: './mechanism-admin.css',
   styleUrl: '../../shared/admin-layout.css',
+  //styleUrl: './mechanism-admin.css',
   templateUrl: './mechanism-admin.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

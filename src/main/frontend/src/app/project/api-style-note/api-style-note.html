@@ -1,0 +1,22 @@
+@if (context() === 'PROJECT') {
+<p class="docs" data-testid="api-style-docs">
+  Documentación:
+  <a [href]="guideUrl" target="_blank" rel="noopener" data-testid="api-style-doc">Guía de REST y SOAP</a> ·
+  <a [href]="docUrl()" target="_blank" rel="noopener" data-testid="api-style-option-doc">{{ styleLabel() }}</a> ·
+  <a [href]="generatorUrl" target="_blank" rel="noopener" data-testid="api-style-generator-doc">Qué genera el generador</a>
+  @if (reactive()) {
+  · <a [href]="reactiveUrl" target="_blank" rel="noopener" data-testid="api-style-reactive-doc">SOAP y reactivo</a>
+  }
+</p>
+} @else if (notes().length > 0) {
+<div class="note" role="note" [attr.data-testid]="'api-style-note-' + context()">
+  @for (note of notes(); track $index) {
+  <p>{{ note }}</p>
+  }
+  <p>
+    <a [href]="docUrl()" target="_blank" rel="noopener" [attr.data-testid]="'api-style-note-doc-' + context()">
+      Más detalles en la guía de REST y SOAP
+    </a>
+  </p>
+</div>
+}

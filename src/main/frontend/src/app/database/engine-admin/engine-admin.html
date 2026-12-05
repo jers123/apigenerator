@@ -3,7 +3,7 @@
         <button matButton="filled" type="button" (click)="startCreate()" data-testid="new-engine">Nuevo motor</button>
         @for (engine of engineList(); track engine.id) {
         <button matButton type="button" class="item" [class.item--active]="isEditing(engine.id)" (click)="edit(engine)"
-            [attr.data-testid]="'edit-' + engine.id">
+            [appRevealOn]="isEditing(engine.id)" [attr.data-testid]="'edit-' + engine.id">
             <span class="item-text">
                 {{ engine.label }}
                 <span class="meta">{{ engine.exampleUrl }}</span>
@@ -18,7 +18,7 @@
         }
 
         @if (form(); as engineForm) {
-        <h2 class="title">{{ isEdit() ? 'Editar motor' : 'Nuevo motor' }}</h2>
+        <h2 class="title" [appRevealOn]="editing()">{{ isEdit() ? 'Editar motor' : 'Nuevo motor' }}</h2>
 
         <div class="fields">
             <mat-form-field appearance="outline" subscriptSizing="dynamic">

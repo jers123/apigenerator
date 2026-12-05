@@ -43,11 +43,14 @@ class SecurityMechanismTest {
 
     @Test
     void withDependenciesOnlyChangesTheDependencies() {
-        SecurityMechanism withoutExtras = BASIC.withDependencies(List.of());
+        SecurityMechanism restOnly = BASIC.withSoapSupported(false);
+
+        SecurityMechanism withoutExtras = restOnly.withDependencies(List.of());
 
         assertThat(withoutExtras.dependencies()).isEmpty();
         assertThat(withoutExtras.id()).isEqualTo(BASIC.id());
         assertThat(withoutExtras.role()).isEqualTo(BASIC.role());
+        assertThat(withoutExtras.soapSupported()).isFalse();
     }
 
     @Test
@@ -73,5 +76,30 @@ class SecurityMechanismTest {
         conflicts.add("api-key");
 
         assertThat(mechanism.conflictsWith()).containsExactly("form-login");
+    }
+
+    // ── SOAP ─────────────────────────────────────────────────────────
+
+    @Test
+    void withoutSayingItTheBrowserLoginIsTheOnlyRoleThatDoesNotServeSoap() {
+        assertThat(copy("form-login", "", SecurityRole.BROWSER_LOGIN, false, Set.of()).soapSupported()).isFalse();
+        assertThat(copy("http-basic", "", SecurityRole.API_AUTHENTICATION, false, Set.of()).soapSupported()).isTrue();
+        assertThat(copy("csrf", "", SecurityRole.ADD_ON, false, Set.of()).soapSupported()).isTrue();
+    }
+
+    @Test
+    void theSoapFlagCanBeSetForAnyRole() {
+        assertThat(new SecurityMechanism("cors", "CORS", "", SecurityRole.ADD_ON, List.of(), true, false, false,
+                Set.of(), false).soapSupported()).isFalse();
+        assertThat(new SecurityMechanism("saml-login", "SAML", "", SecurityRole.BROWSER_LOGIN, List.of(), true, false,
+                false, Set.of(), true).soapSupported()).isTrue();
+    }
+
+    @Test
+    void withSoapSupportedOnlyChangesThatFlag() {
+        SecurityMechanism restOnly = BASIC.withSoapSupported(false);
+
+        assertThat(restOnly.soapSupported()).isFalse();
+        assertThat(restOnly.withSoapSupported(true)).isEqualTo(BASIC);
     }
 }

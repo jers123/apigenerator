@@ -1,10 +1,11 @@
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
-import { SecurityDependencies, SecurityStep } from './security-step';
-import { projectForm, toSecurityRequest } from "../project-form";
 import { DependencyDefinition } from "../../catalog/catalog.models";
 import { IdentityProviderDefinition, SecurityMechanismDefinition, SecurityRole } from "../../security/security.models";
+import { projectForm, toSecurityRequest } from "../project-form";
+import { ApiStyle } from "../project.models";
+import { SecurityDependencies, SecurityStep } from './security-step';
 
 describe('SecurityStep', () => {
   let http: HttpTestingController;
@@ -16,7 +17,7 @@ describe('SecurityStep', () => {
   const mechanism = (id: string, name: string, role: SecurityRole,
                      extra: Partial<SecurityMechanismDefinition> = {}): SecurityMechanismDefinition => ({
     id, name, description: `Descripción de ${name}`, role, reactiveSupported: true, requiresIssuer: false,
-    managesUsers: false, conflictsWith: [], dependencies: [], ...extra,
+    managesUsers: false, conflictsWith: [], dependencies: [], soapSupported: true, ...extra,
   });
 
   const base = [library('spring-boot-starter-security'), library('spring-boot-starter-security-test')];
@@ -25,8 +26,11 @@ describe('SecurityStep', () => {
     mechanism('oauth2-resource-server', 'OAuth2 Resource Server', 'API_AUTHENTICATION', {
       requiresIssuer: true, dependencies: [library('spring-boot-starter-security-oauth2-resource-server')],
     }),
-    mechanism('form-login', 'Formulario', 'BROWSER_LOGIN', { conflictsWith: ['http-basic'], reactiveSupported: false }),
-    mechanism('cors', 'CORS', 'ADD_ON'),
+    mechanism('mtls', 'mTLS', 'API_AUTHENTICATION'),
+    mechanism('form-login', 'Formulario', 'BROWSER_LOGIN', {
+      conflictsWith: ['http-basic'], reactiveSupported: false, soapSupported: false,
+    }),
+    mechanism('cors', 'CORS', 'ADD_ON', { soapSupported: false }),
     mechanism('authorization-server', 'Servidor propio', 'AUTHORIZATION_SERVER', {
       reactiveSupported: false, dependencies: [library('spring-boot-starter-security-oauth2-authorization-server')],
     }),
@@ -38,7 +42,7 @@ describe('SecurityStep', () => {
       { key: 'baseUrl', label: 'URL de Keycloak', example: 'https://kc.example.com' },
       { key: 'realm', label: 'Realm', example: 'myrealm' },
     ],
-    supportsResourceServer: true, supportsLogin: true, documentationUrl: null,
+    supportsResourceServer: true, supportsLogin: true, documentationUrl: 'https://www.keycloak.org/documentation',
   };
   const github: IdentityProviderDefinition = {
     id: 'github', name: 'GitHub', description: 'OAuth2 sin OIDC', hosting: 'CLOUD', issuerUriTemplate: null,
@@ -57,11 +61,12 @@ describe('SecurityStep', () => {
     TestBed.tick();
   }
 
-  async function render(reactive = false) {
+  async function render(reactive = false, apiStyle: ApiStyle = 'REST') {
     const form = projectForm().controls.security;
     const fixture = TestBed.createComponent(SecurityStep);
     fixture.componentRef.setInput('form', form);
     fixture.componentRef.setInput('reactive', reactive);
+    fixture.componentRef.setInput('apiStyle', apiStyle);
     fixture.componentRef.setInput('artifactId', 'api-clientes');
     let last: SecurityDependencies | undefined;
     fixture.componentInstance.dependenciesChange.subscribe((value) => (last = value));
@@ -79,6 +84,8 @@ describe('SecurityStep', () => {
     page(fixture).querySelector<HTMLInputElement>(`[data-testid="${testId}"] input`)!;
   const text = (fixture: { nativeElement: unknown }, testId: string) =>
     page(fixture).querySelector(`[data-testid="${testId}"]`)?.textContent ?? '';
+  const href = (fixture: { nativeElement: unknown }, testId: string) =>
+    page(fixture).querySelector(`[data-testid="${testId}"]`)?.getAttribute('href') ?? null;
 
   async function pick(fixture: { nativeElement: unknown }, testId: string) {
     input(fixture, testId).click();
@@ -205,5 +212,97 @@ describe('SecurityStep', () => {
 
     expect(form.controls.browserLoginId.value).toBeNull();
     expect(text(fixture, 'security-notice')).toContain('Formulario');
+  });
+
+  describe('forma de exponer las APIs', () => {
+    it('con REST no bloquea ni marca lo que solo sirve a REST', async () => {
+      const { fixture } = await render();
+      await pick(fixture, 'api-http-basic');
+
+      expect(input(fixture, 'addon-cors').disabled).toBe(false);
+      expect(page(fixture).querySelector('[data-testid="rest-only-cors"]')).toBeNull();
+    });
+
+    it('con solo SOAP bloquea lo que solo sirve a la API REST y lo explica', async () => {
+      const { fixture } = await render(false, 'SOAP');
+      await pick(fixture, 'api-http-basic');
+
+      expect(input(fixture, 'api-http-basic').checked).toBe(true);
+      expect(input(fixture, 'addon-cors').disabled).toBe(true);
+      expect(text(fixture, 'addon-cors')).toContain('solo tiene SOAP');
+      expect(input(fixture, 'login-form-login').disabled).toBe(true);
+      expect(text(fixture, 'login-form-login')).toContain('Solo sirve para la API REST');
+    });
+
+    it('con REST y SOAP permite todo y marca lo que solo sirve a la API REST', async () => {
+      const { fixture, form } = await render(false, 'REST_AND_SOAP');
+      await pick(fixture, 'api-oauth2-resource-server');
+      await pick(fixture, 'addon-cors');
+
+      expect(form.controls.addOnIds.value).toEqual(['cors']);
+      expect(input(fixture, 'login-form-login').disabled).toBe(false);
+      expect(text(fixture, 'rest-only-form-login')).toContain('Solo para la API REST');
+      expect(text(fixture, 'rest-only-cors')).toContain('Solo para la API REST');
+      expect(page(fixture).querySelector('[data-testid="rest-only-oauth2-resource-server"]')).toBeNull();
+    });
+
+    it('al pasar a solo SOAP quita lo que solo sirve a la API REST y avisa', async () => {
+      const { fixture, form } = await render();
+      await pick(fixture, 'api-http-basic');
+      await pick(fixture, 'addon-cors');
+      expect(form.controls.addOnIds.value).toEqual(['cors']);
+
+      fixture.componentRef.setInput('apiStyle', 'SOAP');
+      await settle();
+
+      expect(form.controls.apiAuthenticationId.value).toBe('http-basic');
+      expect(form.controls.addOnIds.value).toEqual([]);
+      expect(text(fixture, 'security-notice')).toContain('solo tiene SOAP: CORS');
+    });
+  });
+
+  describe('documentación', () => {
+    it('enlaza la guía de seguridad y lo que genera el generador', async () => {
+      const { fixture } = await render();
+
+      expect(href(fixture, 'security-doc')).toBe('/docs/seguridad-spring-boot');
+      expect(href(fixture, 'security-generator-doc')).toContain('#7-qué-genera-el-generador');
+    });
+
+    it('cada método con sección tiene su «?»; uno creado en la administración no', async () => {
+      const { fixture } = await render();
+
+      expect(href(fixture, 'security-doc-http-basic')).toBe('/docs/seguridad-spring-boot#21-http-basic');
+      expect(href(fixture, 'security-doc-form-login')).toBe('/docs/seguridad-spring-boot#31-formulario-con-sesión');
+      expect(href(fixture, 'security-doc-cors')).toBe('/docs/seguridad-spring-boot#42-cors');
+      expect(page(fixture).querySelector('[data-testid="security-doc-mtls"]')).toBeNull();
+      expect(text(fixture, 'api-mtls')).toContain('mTLS');
+    });
+
+    it('el «?» de una opción deshabilitada sigue visible', async () => {
+      const { fixture } = await render();
+
+      expect(input(fixture, 'addon-cors').disabled).toBe(true);
+      expect(href(fixture, 'security-doc-cors')).not.toBeNull();
+    });
+
+    it('el emisor enlaza su sección, la del servidor propio, la de proveedores y la documentación oficial', async () => {
+      const { fixture } = await render();
+      await pick(fixture, 'api-oauth2-resource-server');
+
+      expect(href(fixture, 'security-doc-issuer')).toBe('/docs/seguridad-spring-boot#5-emisor-de-tokens');
+      expect(href(fixture, 'security-doc-own-server'))
+        .toBe('/docs/seguridad-spring-boot#51-servidor-de-autorización-propio');
+      expect(href(fixture, 'security-doc-providers')).toBe('/docs/seguridad-spring-boot#52-proveedores-externos');
+
+      await pick(fixture, 'issuer-provider');
+      document.querySelector<HTMLElement>('[data-testid="issuer-provider-select"] .mat-mdc-select-trigger')!.click();
+      await settle();
+      [...document.querySelectorAll<HTMLElement>('mat-option')].find((o) => o.textContent?.includes('Keycloak'))!.click();
+      await settle();
+
+      expect(href(fixture, 'issuer-provider-doc')).toBe('https://www.keycloak.org/documentation');
+      expect(text(fixture, 'issuer-provider-doc')).toContain('Documentación oficial de Keycloak');
+    });
   });
 });

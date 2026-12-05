@@ -1,0 +1,50 @@
+[
+  {
+    "name": "01-arquitecturas-de-software",
+    "title": "Arquitecturas de software con Java, Spring Boot y Angular",
+    "summary": "Qué es la arquitectura de software, los estilos monolíticos, centrados en el dominio y distribuidos, y cómo elegir entre ellos con Java, Spring Boot y Angular.",
+    "category": "Arquitectura y patrones"
+  },
+  {
+    "name": "02-patrones-de-diseno",
+    "title": "Patrones de diseño de software con Java, Spring Boot y Angular",
+    "summary": "Patrones GoF, empresariales, distribuidos, de integración y de Angular: cuándo usar cada uno, qué ya trae Spring y los antipatrones más comunes.",
+    "category": "Arquitectura y patrones"
+  },
+  {
+    "name": "03-combinaciones-arquitectura-patrones",
+    "title": "Combinaciones de arquitecturas y patrones",
+    "summary": "Qué patrón encaja con qué arquitectura, las combinaciones canónicas y las tóxicas, y cómo se aplica todo a un generador de APIs.",
+    "category": "Arquitectura y patrones"
+  },
+  {
+    "name": "java-comparativo",
+    "title": "Java 17, 21, 25 y 27: características, ejemplos y comparativo",
+    "summary": "Características de Java 17, 21, 25 y 27 con ejemplos, su comparación y lo que usa el generador según la versión elegida.",
+    "category": "Java"
+  },
+  {
+    "name": "pruebas-unitarias-java-spring-boot",
+    "title": "Guía completa de anotaciones para pruebas en Java y Spring Boot",
+    "summary": "Anotaciones de JUnit, Mockito, Spring Boot, Spring Security Test y Testcontainers, cómo probar cada tipo de clase (REST y SOAP incluidos) y lo que genera el generador.",
+    "category": "Spring Boot"
+  },
+  {
+    "name": "rest-y-soap",
+    "title": "REST y SOAP en Spring Boot 4",
+    "summary": "Las dos formas de exponer las APIs: REST con Spring MVC y SOAP con Spring Web Services, cuándo elegir cada una, cómo conviven y qué genera el generador.",
+    "category": "Spring Boot"
+  },
+  {
+    "name": "seguridad-spring-boot",
+    "title": "Seguridad en Spring Boot 4 con Spring Security 7",
+    "summary": "Los métodos del paso Seguridad con Spring Security 7: qué es cada uno, cómo se configura y se prueba, cuáles sirven con SOAP y qué genera el generador.",
+    "category": "Spring Boot"
+  },
+  {
+    "name": "tipos-datos-sql-java",
+    "title": "Tipos de datos SQL → Java: H2, Db2, MariaDB, MySQL, Oracle, PostgreSQL, SQL Server",
+    "summary": "El tipo Java más preciso para cada tipo de columna de H2, Db2, MariaDB, MySQL, Oracle, PostgreSQL y SQL Server.",
+    "category": "Bases de datos"
+  }
+]

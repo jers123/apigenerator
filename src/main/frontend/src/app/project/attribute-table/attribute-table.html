@@ -23,8 +23,8 @@
 
     @if (engine()) {
     <mat-form-field appearance="outline" subscriptSizing="dynamic">
-      <mat-select [value]="keyOf(attribute)" (selectionChange)="chooseSqlType(attribute, $event.value)"
-        placeholder="Elige" aria-label="Tipo SQL" [attr.data-testid]="'attribute-sql-type-' + id">
+      <mat-select [value]="keyOf(attribute)" (selectionChange)="choose(attribute, $event.value)"
+        [placeholder]="placeholderOf(attribute)" aria-label="Tipo SQL" [attr.data-testid]="'attribute-sql-type-' + id">
         <mat-select-trigger>{{ triggerOf(attribute) }}</mat-select-trigger>
         @for (group of groups(); track group.javaType) {
         <mat-optgroup [label]="group.label">
@@ -33,14 +33,29 @@
           }
         </mat-optgroup>
         }
+        @if (enumChoices().length > 0) {
+        <mat-optgroup label="Enums">
+          @for (choice of enumChoices(); track choice.key) {
+          <mat-option [value]="choice.key">{{ choice.label }}</mat-option>
+          }
+        </mat-optgroup>
+        }
       </mat-select>
     </mat-form-field>
     } @else {
     <mat-form-field appearance="outline" subscriptSizing="dynamic">
-      <mat-select [formControl]="a.type" (selectionChange)="changeType(attribute)" aria-label="Tipo"
-        [attr.data-testid]="'attribute-type-' + id">
+      <mat-select [value]="keyOf(attribute)" (selectionChange)="choose(attribute, $event.value)"
+        [placeholder]="placeholderOf(attribute)" aria-label="Tipo" [attr.data-testid]="'attribute-type-' + id">
+        <mat-select-trigger>{{ triggerOf(attribute) }}</mat-select-trigger>
         @for (type of types; track type.value) {
         <mat-option [value]="type.value">{{ type.label }}</mat-option>
+        }
+        @if (enumChoices().length > 0) {
+        <mat-optgroup label="Enums">
+          @for (choice of enumChoices(); track choice.key) {
+          <mat-option [value]="choice.key">{{ choice.label }}</mat-option>
+          }
+        </mat-optgroup>
         }
       </mat-select>
     </mat-form-field>
@@ -52,14 +67,14 @@
     <mat-checkbox [formControl]="a.unique" aria-label="Único" [attr.data-testid]="'attribute-unique-' + id" />
 
     <mat-form-field appearance="outline" subscriptSizing="dynamic">
-      <input matInput [formControl]="a.columnName" [placeholder]="placeholderOf(id)" aria-label="Columna"
+      <input matInput [formControl]="a.columnName" [placeholder]="columnPlaceholderOf(id)" aria-label="Columna"
         [attr.data-testid]="'attribute-column-' + id" />
     </mat-form-field>
 
     <div class="row-actions">
       <button matButton type="button" (click)="toggle(id)" [attr.aria-expanded]="expanded() === id"
         [attr.data-testid]="'attribute-toggle-' + id">
-        Restricciones
+        Detalles
       </button>
       <button matButton type="button" class="delete" (click)="remove(i)" [attr.aria-label]="'Borrar ' + a.name.value"
         [attr.data-testid]="'attribute-delete-' + id">✕</button>
@@ -129,8 +144,29 @@
     }
 
     @if (!acceptsAny(rules)) {
-    <p class="hint" data-testid="no-constraints">Este tipo no admite restricciones; solo obligatorio y único.</p>
+    <p class="hint" data-testid="no-constraints">
+      {{ a.enumId.value !== null ? 'Un enum no admite restricciones' : 'Este tipo no admite restricciones' }};
+      solo obligatorio y único.
+    </p>
     }
+
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Acceso en la API</mat-label>
+      <mat-select [formControl]="a.access" data-testid="access">
+        @for (access of accesses; track access.value) {
+        <mat-option [value]="access.value">{{ access.label }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Filtro del listado</mat-label>
+      <mat-select [formControl]="a.filter" data-testid="filter">
+        @for (filter of filtersOf(attribute); track filter.value) {
+        <mat-option [value]="filter.value">{{ filter.label }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
   </div>
   }
 

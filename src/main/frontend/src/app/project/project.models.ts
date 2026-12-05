@@ -55,6 +55,26 @@ export const CONTAINER_RUNTIMES: readonly ContainerRuntimeOption[] = [
   { value: 'PODMAN', label: 'Podman', imageFile: 'Containerfile' },
 ];
 
+/** Cómo expone el proyecto sus APIs (espejo de `ApiStyle`). */
+export type ApiStyle = 'REST' | 'SOAP' | 'REST_AND_SOAP';
+
+/** Opción de forma de exponer las APIs para la pantalla. */
+export interface ApiStyleOption {
+  /** Valor que se envía a la API. */
+  readonly value: ApiStyle;
+  /** Nombre legible, igual que en el backend. */
+  readonly label: string;
+  /** Qué genera, en una frase. */
+  readonly description: string;
+}
+
+/** Formas de exponer las APIs en el orden en que se ofrecen. */
+export const API_STYLES: readonly ApiStyleOption[] = [
+  { value: 'REST', label: 'REST', description: 'Controladores @RestController con JSON, documentados con OpenAPI.' },
+  { value: 'SOAP', label: 'SOAP', description: 'Endpoints @Endpoint de Spring Web Services con XML, contrato XSD y WSDL.' },
+  { value: 'REST_AND_SOAP', label: 'REST y SOAP', description: 'Cada entidad se expone por las dos, con los mismos servicios.' },
+];
+
 /** Diagrama UML que se genera (espejo de `DiagramKind`). */
 export type DiagramKind = 'ENTITY_RELATIONSHIP' | 'CLASS' | 'SEQUENCE' | 'PACKAGE';
 
@@ -92,12 +112,210 @@ export interface PostmanOptions {
 /** Sin colección, con las opciones por defecto listas por si se activa. */
 export const POSTMAN_DISABLED: PostmanOptions = { enabled: false, withEnvironment: true, statusChecks: true };
 
+// ── Estilo del código Java ───────────────────────────────────────────
+
+/** Cómo se escriben las clases de datos del proyecto generado (espejo de `DataClassStyle`). */
+export type DataClassStyle = 'RECORD' | 'CLASS';
+
+/** Opción de clases de datos para la pantalla. */
+export interface DataClassStyleOption {
+  /** Valor que se envía a la API. */
+  readonly value: DataClassStyle;
+  /** Nombre legible. */
+  readonly label: string;
+  /** Cómo se genera. */
+  readonly description: string;
+}
+
+/** Formas de escribir las clases de datos, en el orden del backend; la primera es la de fábrica. */
+export const DATA_CLASS_STYLES: readonly DataClassStyleOption[] = [
+  {
+    value: 'RECORD', label: 'record',
+    description: 'el compilador genera constructor, accesores, equals, hashCode y toString',
+  },
+  {
+    value: 'CLASS', label: 'Clase',
+    description: 'con Lombok si agregas esa dependencia; si no, con sus métodos escritos',
+  },
+];
+
+/** Característica de Java que se elige para el código generado (espejo de `JavaFeature`). */
+export type JavaFeature =
+  | 'SEALED_EXCEPTIONS'
+  | 'TEXT_BLOCKS'
+  | 'LOCAL_VAR'
+  | 'SWITCH_PATTERNS'
+  | 'VIRTUAL_THREADS'
+  | 'MARKDOWN_JAVADOC'
+  | 'CONTAINER_JVM';
+
+/** Opción de característica de Java para la pantalla. */
+export interface JavaFeatureOption {
+  /** Valor que se envía a la API. */
+  readonly value: JavaFeature;
+  /** Nombre legible, igual que en el backend. */
+  readonly label: string;
+  /** Nombre corto para el resumen. */
+  readonly shortLabel: string;
+  /** Versión de Java desde la que es definitiva. */
+  readonly minJavaVersion: number;
+  /** Qué cambia en el código generado. */
+  readonly description: string;
+}
+
+/** Características en el orden del backend: por la versión que necesitan. */
+export const JAVA_FEATURES: readonly JavaFeatureOption[] = [
+  {
+    value: 'SEALED_EXCEPTIONS', label: 'Excepciones de dominio selladas (sealed)', shortLabel: 'sealed',
+    minJavaVersion: 17, description: 'las excepciones del dominio forman una jerarquía cerrada',
+  },
+  {
+    value: 'TEXT_BLOCKS', label: 'Text blocks en consultas y SQL', shortLabel: 'text blocks', minJavaVersion: 17,
+    description: 'las @Query largas y el SQL de las pruebas en varias líneas',
+  },
+  {
+    value: 'LOCAL_VAR', label: 'var en variables locales', shortLabel: 'var', minJavaVersion: 17,
+    description: 'las variables locales con tipo evidente usan var',
+  },
+  {
+    value: 'SWITCH_PATTERNS', label: 'Pattern matching en switch', shortLabel: 'switch con patrones',
+    minJavaVersion: 21, description: 'mappers y manejador de errores con switch en lugar de if e instanceof',
+  },
+  {
+    value: 'VIRTUAL_THREADS', label: 'Virtual threads', shortLabel: 'virtual threads', minJavaVersion: 21,
+    description: 'cada petición se atiende en un virtual thread',
+  },
+  {
+    value: 'MARKDOWN_JAVADOC', label: 'Javadoc en Markdown (///)', shortLabel: 'Javadoc ///', minJavaVersion: 25,
+    description: 'los comentarios usan /// en lugar de /** */',
+  },
+  {
+    value: 'CONTAINER_JVM', label: 'JVM optimizada en la imagen (caché AOT y Compact Object Headers)',
+    shortLabel: 'JVM optimizada', minJavaVersion: 25,
+    description: 'la imagen arranca más rápido y usa menos memoria',
+  },
+];
+
+/** Forma de escribir el código Java (espejo de `CodeStyle`). */
+export interface CodeStyle {
+  /** Cómo se escriben las clases de datos. */
+  readonly dataClasses: DataClassStyle;
+  /** Características elegidas, en el orden de {@link JAVA_FEATURES}. */
+  readonly features: readonly JavaFeature[];
+}
+
+// ── Estilo de las pruebas ────────────────────────────────────────────
+
+/** Opción de estilo de las pruebas generadas (espejo de `TestFeature`). */
+export type TestFeature =
+  | 'DISPLAY_NAME'
+  | 'NESTED'
+  | 'ORDERED_INTEGRATION'
+  | 'PARAMETERIZED'
+  | 'ARGUMENT_CAPTOR'
+  | 'TAGS'
+  | 'DEFAULT_TIME_ZONE'
+  | 'SUITE'
+  | 'COVERAGE';
+
+/** Lo que una opción necesita del proyecto (espejo de `TestFeature.Requirement`). */
+export type TestRequirement = 'NONE' | 'ENTITIES' | 'VALIDATIONS' | 'INTEGRATION_TESTS' | 'DATES';
+
+/** Opción de estilo de las pruebas para la pantalla. */
+export interface TestFeatureOption {
+  /** Valor que se envía a la API. */
+  readonly value: TestFeature;
+  /** Nombre legible, igual que en el backend. */
+  readonly label: string;
+  /** Nombre corto para el resumen. */
+  readonly shortLabel: string;
+  /** Si se marca en un proyecto nuevo. */
+  readonly recommended: boolean;
+  /** Lo que necesita del modelo o de la base de datos. */
+  readonly requirement: TestRequirement;
+  /** Versión mínima de Spring Boot, o `null` si sirve con cualquiera. */
+  readonly minSpringBoot: string | null;
+  /** Qué cambia en las pruebas generadas. */
+  readonly description: string;
+}
+
+/** Opciones en el orden del backend. */
+export const TEST_FEATURES: readonly TestFeatureOption[] = [
+  {
+    value: 'DISPLAY_NAME', label: '@DisplayName en clases y métodos', shortLabel: '@DisplayName',
+    recommended: true, requirement: 'NONE', minSpringBoot: null,
+    description: 'nombres legibles en español en el IDE y en los reportes',
+  },
+  {
+    value: 'NESTED', label: '@Nested para agrupar por escenario', shortLabel: '@Nested',
+    recommended: true, requirement: 'ENTITIES', minSpringBoot: null,
+    description: 'las pruebas se agrupan por escenario, como describe',
+  },
+  {
+    value: 'ORDERED_INTEGRATION', label: '@TestMethodOrder y @Order en las pruebas de integración',
+    shortLabel: '@Order', recommended: false, requirement: 'INTEGRATION_TESTS', minSpringBoot: null,
+    description: 'la de integración recorre el CRUD en orden; las unitarias siguen independientes',
+  },
+  {
+    value: 'PARAMETERIZED', label: '@ParameterizedTest para obligatorios y restricciones',
+    shortLabel: '@ParameterizedTest', recommended: true, requirement: 'VALIDATIONS', minSpringBoot: null,
+    description: 'cada validación se prueba con varios valores inválidos a la vez',
+  },
+  {
+    value: 'ARGUMENT_CAPTOR', label: '@Captor para verificar lo que se guarda', shortLabel: '@Captor',
+    recommended: true, requirement: 'ENTITIES', minSpringBoot: null,
+    description: 'los servicios verifican el objeto que envían a save(...)',
+  },
+  {
+    value: 'TAGS', label: '@Tag para separar unitarias e integración', shortLabel: '@Tag',
+    recommended: false, requirement: 'NONE', minSpringBoot: null,
+    description: 'el build ejecuta por separado las unitarias y las de integración',
+  },
+  {
+    value: 'DEFAULT_TIME_ZONE', label: '@DefaultTimeZone y @DefaultLocale en pruebas con fechas',
+    shortLabel: 'zona horaria', recommended: false, requirement: 'DATES', minSpringBoot: '4.2',
+    description: 'las pruebas con fechas dan lo mismo en cualquier máquina',
+  },
+  {
+    value: 'SUITE', label: 'Suite con @Suite y @SelectPackages', shortLabel: 'suite',
+    recommended: false, requirement: 'NONE', minSpringBoot: null,
+    description: 'una clase reúne todas las pruebas; agrega JUnit Platform Suite',
+  },
+  {
+    value: 'COVERAGE', label: 'Cobertura con JaCoCo', shortLabel: 'JaCoCo',
+    recommended: false, requirement: 'NONE', minSpringBoot: null,
+    description: 'el build genera el informe de cobertura; agrega el plugin de JaCoCo',
+  },
+];
+
+/** Forma de escribir las pruebas (espejo de `TestStyle`). */
+export interface TestStyle {
+  /** Opciones elegidas, en el orden de {@link TEST_FEATURES}. */
+  readonly features: readonly TestFeature[];
+}
+
+/** Grupos que agrega el estilo de las pruebas (espejo de `TestDependencyGroups`). */
+export interface TestDependencyGroups {
+  /** Grupo de JUnit Platform Suite. */
+  readonly suiteGroupId: string;
+  /** Grupo de JaCoCo. */
+  readonly coverageGroupId: string;
+}
+
 /** Grupos que agregan los contenedores (espejo de `ContainerDependencyGroups`). */
 export interface ContainerDependencyGroups {
   /** Grupo de Docker Compose Support. */
   readonly dockerComposeGroupId: string;
   /** Grupo de Testcontainers. */
   readonly testcontainersGroupId: string;
+}
+
+/** Grupos que dependen de la forma de exponer las APIs (espejo de `ApiDependencyGroups`). */
+export interface ApiDependencyGroups {
+  /** Grupo de Spring Web Services; entra solo con SOAP. */
+  readonly soapGroupId: string;
+  /** Grupo de SpringDoc OpenAPI; documenta solo la API REST. */
+  readonly openApiGroupId: string;
 }
 
 /** Estilo del catálogo de arquitecturas. */
@@ -146,6 +364,40 @@ export interface ArchitectureCatalog {
   readonly layouts: readonly ModuleLayoutInfo[];
   /** Todos los patrones, en el orden del catálogo. */
   readonly patterns: readonly DesignPatternInfo[];
+  /** Combinaciones canónicas, en orden; sin el campo, ninguna. */
+  readonly combinations?: readonly CanonicalCombinationInfo[];
+  /** Combinaciones tóxicas, en orden; sin el campo, ninguna. */
+  readonly toxicCombinations?: readonly ToxicCombinationInfo[];
+}
+
+/** Combinación canónica de estilo y patrones (espejo de `ArchitectureCatalogResponse.Combination`). */
+export interface CanonicalCombinationInfo {
+  /** Identificador, por ejemplo `CRUD_COHESIVE`. */
+  readonly id: string;
+  /** Nombre legible. */
+  readonly label: string;
+  /** Fórmula, por ejemplo `Capas + Transaction Script + Spring Data + DTO`. */
+  readonly formula: string;
+  /** Cuándo conviene. */
+  readonly whenToUse: string;
+  /** Estilo que fija. */
+  readonly style: ArchitectureStyle;
+  /** Patrones opcionales que marca; los nativos los agrega el estilo. */
+  readonly patterns: readonly DesignPatternId[];
+}
+
+/** Combinación tóxica de patrones (espejo de `ArchitectureCatalogResponse.Toxic`). */
+export interface ToxicCombinationInfo {
+  /** Identificador, por ejemplo `CQRS_ON_CRUD`. */
+  readonly id: string;
+  /** Nombre legible. */
+  readonly label: string;
+  /** Patrones que la forman. */
+  readonly patterns: readonly DesignPatternId[];
+  /** Por qué falla. */
+  readonly problem: string;
+  /** Qué hacer en su lugar. */
+  readonly remedy: string;
 }
 
 /** Identidad del proyecto en la petición. */
@@ -174,6 +426,8 @@ export interface BuildSettingsRequest {
   readonly serverPort: number;
   /** Herramienta de contenedores; omitida equivale a ninguna. */
   readonly container?: ContainerRuntime;
+  /** Cómo se exponen las APIs; omitida equivale a REST. */
+  readonly apiStyle?: ApiStyle;
 }
 
 /** Arquitectura en la petición. */
@@ -198,6 +452,10 @@ export interface GenerationOptions {
   readonly diagrams?: readonly DiagramKind[];
   /** Colección Postman; omitida equivale a desactivada. */
   readonly postman?: PostmanOptions;
+  /** Estilo del código Java; omitido equivale a records sin características. */
+  readonly codeStyle?: CodeStyle;
+  /** Estilo de las pruebas; omitido, o sin pruebas, equivale a ninguna opción. */
+  readonly testStyle?: TestStyle;
 }
 
 /** Conexión a base de datos en la petición. */
@@ -246,9 +504,9 @@ export interface ProjectRequest {
   readonly build: BuildSettingsRequest;
   /** Estilo, reparto y patrones. */
   readonly architecture: ArchitectureRequest;
-  /** Javadoc, pruebas, configuración, diagramas y Postman. */
+  /** Javadoc, pruebas, configuración, diagramas, Postman y estilos del código y de las pruebas. */
   readonly options: GenerationOptions;
-  /** Ids de los grupos marcados (sin los de base de datos, del modelo ni de contenedores). */
+  /** Ids de los grupos marcados (sin los de base de datos, del modelo, de contenedores ni de pruebas). */
   readonly dependencyGroupIds: readonly string[];
   /** Base de desarrollo, o `null` para trabajar en memoria. */
   readonly database: DatabaseConnectionRequest | null;
@@ -347,4 +605,9 @@ export interface ProjectPlan {
    * elegidos. El servidor siempre la envía; es opcional por compatibilidad.
    */
   readonly testDatabaseChanges?: readonly ModelIssue[];
+  /**
+   * Avisos sobre la arquitectura elegida: combinaciones tóxicas y estilos
+   * excesivos para el modelo. No impiden generar; sin el campo, ninguno.
+   */
+  readonly architectureWarnings?: readonly ModelIssue[];
 }

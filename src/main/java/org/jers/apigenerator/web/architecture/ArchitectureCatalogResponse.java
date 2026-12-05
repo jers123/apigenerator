@@ -9,14 +9,23 @@ import java.util.Map;
 
 /**
  * Respuesta de {@code GET /api/v1/architectures}: estilos, repartos en
- * módulos y todos los patrones con su compatibilidad por estilo, incluidos
- * los que no se pueden elegir, para que la interfaz los muestre marcados.
+ * módulos, todos los patrones con su compatibilidad por estilo (incluidos
+ * los que no se pueden elegir, para que la interfaz los muestre marcados),
+ * las combinaciones canónicas que sirven de punto de partida y las
+ * combinaciones tóxicas que se avisan.
  *
- * @param styles   estilos de arquitectura, en el orden en que se muestran
- * @param layouts  repartos en módulos
- * @param patterns patrones de diseño, en el orden del catálogo
+ * @param styles            estilos de arquitectura, en el orden en que se muestran
+ * @param layouts           repartos en módulos
+ * @param patterns          patrones de diseño, en el orden del catálogo
+ * @param combinations      combinaciones canónicas, en orden
+ * @param toxicCombinations combinaciones tóxicas, en orden
  */
-public record ArchitectureCatalogResponse(List<Style> styles, List<Layout> layouts, List<Pattern> patterns) {
+public record ArchitectureCatalogResponse(
+        List<Style> styles,
+        List<Layout> layouts,
+        List<Pattern> patterns,
+        List<Combination> combinations,
+        List<Toxic> toxicCombinations) {
 
     /**
      * Construye la respuesta con los catálogos del núcleo.
@@ -27,7 +36,9 @@ public record ArchitectureCatalogResponse(List<Style> styles, List<Layout> layou
         return new ArchitectureCatalogResponse(
                 Arrays.stream(ArchitectureStyle.values()).map(Style::from).toList(),
                 Arrays.stream(ModuleLayout.values()).map(Layout::from).toList(),
-                Arrays.stream(DesignPattern.values()).map(Pattern::from).toList());
+                Arrays.stream(DesignPattern.values()).map(Pattern::from).toList(),
+                Arrays.stream(CanonicalCombination.values()).map(Combination::from).toList(),
+                Arrays.stream(ToxicCombination.values()).map(Toxic::from).toList());
     }
 
     /**
@@ -103,6 +114,64 @@ public record ArchitectureCatalogResponse(List<Style> styles, List<Layout> layou
             }
             return new Pattern(pattern, pattern.getLabel(), pattern.getFamily(), pattern.getFamily().getLabel(),
                     pattern.isGeneratesCode(), pattern.getReason(), compatibility);
+        }
+    }
+
+    /**
+     * Combinación canónica.
+     *
+     * @param id        identificador
+     * @param label     nombre legible
+     * @param formula   fórmula, por ejemplo {@code Capas + Transaction Script + Spring Data + DTO}
+     * @param whenToUse cuándo conviene
+     * @param style     estilo que fija
+     * @param patterns  patrones opcionales que marca, en el orden del catálogo
+     */
+    public record Combination(
+            CanonicalCombination id,
+            String label,
+            String formula,
+            String whenToUse,
+            ArchitectureStyle style,
+            List<DesignPattern> patterns) {
+
+        /**
+         * Convierte una combinación del núcleo.
+         *
+         * @param combination combinación
+         * @return representación para la API
+         */
+        static Combination from(final CanonicalCombination combination) {
+            return new Combination(combination, combination.getLabel(), combination.getFormula(),
+                    combination.getWhenToUse(), combination.getStyle(), List.copyOf(combination.getPatterns()));
+        }
+    }
+
+    /**
+     * Combinación tóxica.
+     *
+     * @param id       identificador
+     * @param label    nombre legible
+     * @param patterns patrones que la forman, en el orden del catálogo
+     * @param problem  por qué falla
+     * @param remedy   qué hacer en su lugar
+     */
+    public record Toxic(
+            ToxicCombination id,
+            String label,
+            List<DesignPattern> patterns,
+            String problem,
+            String remedy) {
+
+        /**
+         * Convierte una combinación tóxica del núcleo.
+         *
+         * @param toxic combinación
+         * @return representación para la API
+         */
+        static Toxic from(final ToxicCombination toxic) {
+            return new Toxic(toxic, toxic.getLabel(), List.copyOf(toxic.getPatterns()), toxic.getProblem(),
+                    toxic.getRemedy());
         }
     }
 }

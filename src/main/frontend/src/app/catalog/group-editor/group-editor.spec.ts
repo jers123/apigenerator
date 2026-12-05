@@ -1,9 +1,9 @@
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
+import { DependencyCategory, GroupDefinition } from "../catalog.models";
 import { GroupEditor } from './group-editor';
 import { groupForm, GroupForm, STANDALONE_CATEGORIES, toGroupDefinition } from "./group-form";
-import { DependencyCategory, GroupDefinition } from "../catalog.models";
 
 describe('GroupEditor', () => {
   let http: HttpTestingController;
@@ -17,6 +17,31 @@ describe('GroupEditor', () => {
     dependencies: [{
       name: 'Lombok', groupId: 'org.projectlombok', artifactId: 'lombok', version: '1.18.40', kind: 'LIBRARY',
       mavenScope: 'PROVIDED', gradleScope: 'COMPILE_ONLY', includedByDefault: true, reactive: false,
+    }],
+  };
+
+  const gradleGroup: GroupDefinition = {
+    id: 'gradle',
+    name: 'Gradle',
+    category: 'GRADLE',
+    selectedByDefault: false,
+    requiresDatabase: false,
+    dependencies: [{
+      name: 'Dependency Management Plugin', groupId: 'io.spring.gradle', artifactId: 'dependency-management-plugin',
+      version: null, kind: 'PLUGIN', mavenScope: null, gradleScope: null, gradlePluginId: null,
+      includedByDefault: true, reactive: false,
+    }],
+  };
+
+  const mockitoGroup: GroupDefinition = {
+    id: 'mockito',
+    name: 'Mockito',
+    category: 'TEST',
+    selectedByDefault: false,
+    requiresDatabase: false,
+    dependencies: [{
+      name: 'Mockito', groupId: 'org.mockito', artifactId: 'mockito-core', version: null, kind: 'LIBRARY',
+      mavenScope: 'COMPILE', gradleScope: 'IMPLEMENTATION', includedByDefault: true, reactive: false,
     }],
   };
 
@@ -135,6 +160,7 @@ describe('GroupEditor', () => {
 
     expect(page(fixture).querySelector('[data-testid="maven-scope-0"]')).toBeNull();
     expect(page(fixture).querySelector('[data-testid="gradle-scope-0"]')).toBeNull();
+    expect(page(fixture).querySelector('[data-testid="gradle-plugin-id-0"]')).not.toBeNull();
   });
 
   it('al editar un grupo existente el id es de solo lectura', async () => {
@@ -151,11 +177,78 @@ describe('GroupEditor', () => {
     expect(page(fixture).querySelector('[data-testid="group-category-fixed"]')?.textContent).toContain('Database');
   });
 
-  it('en modo independiente ofrece solo SPRING, OTHER, MAVEN y GRADLE', async () => {
+  it('en modo independiente ofrece SPRING, OTHER, TEST, MAVEN y GRADLE', async () => {
     const fixture = await render(groupForm('SPRING'));
 
     await openSelect(fixture, 'group-category');
 
-    expect(openedOptions()).toEqual(['Spring', 'Other', 'Maven', 'Gradle']);
+    expect(openedOptions()).toEqual(['Spring', 'Other', 'Testing', 'Maven', 'Gradle']);
+  });
+
+  // ── Plugins de Gradle ────────────────────────────────────────────
+
+  it('en un grupo Gradle un plugin sin id deja el formulario inválido y lo avisa en la fila', async () => {
+    const form = groupForm('GRADLE', gradleGroup);
+    const fixture = await render(form);
+    versionsCall().flush({ artifacts: [] });
+    await fixture.whenStable();
+
+    expect(form.valid).toBe(false);
+    expect(page(fixture).querySelector('[data-testid="plugin-id-required-0"]')).not.toBeNull();
+
+    const input = page(fixture).querySelector<HTMLInputElement>('[data-testid="gradle-plugin-id-0"]')!;
+    input.value = 'io.spring.dependency-management';
+    input.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    expect(form.valid).toBe(true);
+    expect(page(fixture).querySelector('[data-testid="plugin-id-required-0"]')).toBeNull();
+    expect(toGroupDefinition(form).dependencies[0].gradlePluginId).toBe('io.spring.dependency-management');
+  });
+
+  it('al pasar el grupo a otra categoría el id del plugin deja de ser obligatorio', async () => {
+    const form = groupForm('GRADLE', gradleGroup);
+    const fixture = await render(form);
+    versionsCall().flush({ artifacts: [] });
+    await fixture.whenStable();
+    expect(page(fixture).querySelector('[data-testid="plugin-id-required-0"]')).not.toBeNull();
+
+    form.controls.category.setValue('OTHER');
+    await settle();
+
+    expect(form.valid).toBe(true);
+    expect(page(fixture).querySelector('[data-testid="plugin-id-required-0"]')).toBeNull();
+  });
+
+  // ── Grupos de pruebas ────────────────────────────────────────────
+
+  it('en un grupo de Testing nombra las librerías sin ámbito de prueba hasta que se corrigen', async () => {
+    const form = groupForm('TEST', mockitoGroup);
+    const fixture = await render(form);
+    versionsCall().flush({ artifacts: [] });
+    await fixture.whenStable();
+
+    expect(form.valid).toBe(false);
+    expect(page(fixture).querySelector('[data-testid="test-scope-required"]')?.textContent).toContain('Mockito');
+
+    form.controls.dependencies.at(0).patchValue({ mavenScope: 'TEST', gradleScope: 'TEST_IMPLEMENTATION' });
+    await settle();
+
+    expect(form.valid).toBe(true);
+    expect(page(fixture).querySelector('[data-testid="test-scope-required"]')).toBeNull();
+  });
+
+  it('la misma librería en otra categoría no muestra el aviso', async () => {
+    const form = groupForm('TEST', mockitoGroup);
+    const fixture = await render(form);
+    versionsCall().flush({ artifacts: [] });
+    await fixture.whenStable();
+    expect(page(fixture).querySelector('[data-testid="test-scope-required"]')).not.toBeNull();
+
+    form.controls.category.setValue('OTHER');
+    await settle();
+
+    expect(form.valid).toBe(true);
+    expect(page(fixture).querySelector('[data-testid="test-scope-required"]')).toBeNull();
   });
 });

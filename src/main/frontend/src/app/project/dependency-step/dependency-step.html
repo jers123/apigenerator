@@ -29,6 +29,8 @@
           </mat-checkbox>
           @if (lockReason(group); as reason) {
           <p class="lock-reason">{{ reason }}</p>
+          } @else if (groupNote(group); as note) {
+          <p class="lock-reason" [attr.data-testid]="'group-note-' + group.id">{{ note }}</p>
           }
           <ul class="artifacts">
             @for (dependency of visibleDependencies(group); track dependency.artifactId) {

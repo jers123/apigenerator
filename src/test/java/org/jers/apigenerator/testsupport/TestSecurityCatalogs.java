@@ -20,7 +20,8 @@ public final class TestSecurityCatalogs {
     /**
      * Base con Spring Security y sus pruebas; HTTP Basic y OAuth2 Resource
      * Server (con emisor) para la API, formulario que choca con HTTP Basic,
-     * CORS y servidor de autorización (no reactivo).
+     * CORS y servidor de autorización (no reactivo). El formulario y CORS
+     * solo sirven a la API REST.
      */
     public static SecurityCatalog small() {
         return new SecurityCatalog(base(), List.of(
@@ -42,12 +43,13 @@ public final class TestSecurityCatalogs {
     /**
      * Método que repite el starter de la base entre sus dependencias, para
      * probar que no se duplica; solo el servidor de autorización no funciona
-     * en reactivo.
+     * en reactivo, y el inicio de sesión y CORS no sirven para SOAP.
      */
     public static SecurityMechanism mechanism(final String id, final String name, final SecurityRole role,
                                               final boolean requiresIssuer, final Set<String> conflicts) {
         return new SecurityMechanism(id, name, "Descripción de " + name, role, List.of(starter()),
-                role != SecurityRole.AUTHORIZATION_SERVER, requiresIssuer, false, conflicts);
+                role != SecurityRole.AUTHORIZATION_SERVER, requiresIssuer, false, conflicts,
+                role.soapByDefault() && !"cors".equals(id));
     }
 
     private static Dependency starter() {

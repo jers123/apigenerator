@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { App } from './app';
 import { provideRouter } from '@angular/router';
+import { App } from './app';
 
 describe('App', () => {
   beforeEach(async () => {
@@ -17,12 +17,12 @@ describe('App', () => {
     expect((fixture.nativeElement as HTMLElement).querySelector('mat-toolbar')?.textContent).toContain('API Generator');
   });
 
-  it('enlaza las secciones desde la barra superior, empezando por Proyectos', async () => {
+  it('enlaza las secciones desde la barra superior, empezando por Proyectos y terminando en Documentación', async () => {
     const fixture = await TestBed.createComponent(App);
     await fixture.whenStable();
 
     const links = [...(fixture.nativeElement as HTMLElement).querySelectorAll('nav a')]
       .map((link) => link.getAttribute('href'));
-    expect(links).toEqual(['/projects', '/projects/new', '/databases', '/groups', '/security']);
+    expect(links).toEqual(['/projects', '/projects/new', '/databases', '/groups', '/security', '/docs']);
   });
 });

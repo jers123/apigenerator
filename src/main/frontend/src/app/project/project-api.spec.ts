@@ -2,9 +2,9 @@ import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
 import { firstValueFrom } from "rxjs";
-import { ProjectApi } from './project-api';
-import { ArchitectureCatalog, ProjectRequest } from "./project.models";
 import { EMPTY_DOMAIN_MODEL } from "../model/model.models";
+import { ProjectApi } from './project-api';
+import { ApiDependencyGroups, ArchitectureCatalog, ProjectRequest, TestDependencyGroups } from "./project.models";
 
 describe('ProjectApi', () => {
   let api: ProjectApi;
@@ -32,11 +32,15 @@ describe('ProjectApi', () => {
   it('pide el plan con POST /api/v1/projects/plan sin alterar el cuerpo', () => {
     const request: ProjectRequest = {
       metadata: { groupId: 'org.jers', artifactId: 'api', name: 'API', description: '' },
-      build: { buildTool: 'MAVEN', javaVersion: 25, packaging: 'JAR', reactive: false, serverPort: 8080, container: 'DOCKER' },
+      build: {
+        buildTool: 'MAVEN', javaVersion: 25, packaging: 'JAR', reactive: false, serverPort: 8080, container: 'DOCKER',
+        apiStyle: 'REST_AND_SOAP',
+      },
       architecture: { style: 'LAYERED', layout: 'SINGLE_MODULE', patterns: [] },
       options: {
         javadoc: true, unitTests: true, configFormat: 'YAML', diagrams: ['CLASS'],
         postman: { enabled: false, withEnvironment: true, statusChecks: true },
+        testStyle: { features: ['DISPLAY_NAME', 'COVERAGE'] },
       },
       dependencyGroupIds: ['spring-boot'],
       database: null,
@@ -59,6 +63,24 @@ describe('ProjectApi', () => {
     const result = firstValueFrom(api.containerGroups());
 
     http.expectOne({ method: 'GET', url: '/api/v1/projects/container-groups' }).flush(groups);
+
+    expect(await result).toEqual(groups);
+  });
+
+  it('pide los grupos de las pruebas con GET /api/v1/projects/test-groups', async () => {
+    const groups: TestDependencyGroups = { suiteGroupId: 'junit-platform-suite', coverageGroupId: 'jacoco' };
+    const result = firstValueFrom(api.testGroups());
+
+    http.expectOne({ method: 'GET', url: '/api/v1/projects/test-groups' }).flush(groups);
+
+    expect(await result).toEqual(groups);
+  });
+
+  it('pide los grupos de la API con GET /api/v1/projects/api-groups', async () => {
+    const groups: ApiDependencyGroups = { soapGroupId: 'spring-web-services', openApiGroupId: 'springdoc-openapi' };
+    const result = firstValueFrom(api.apiGroups());
+
+    http.expectOne({ method: 'GET', url: '/api/v1/projects/api-groups' }).flush(groups);
 
     expect(await result).toEqual(groups);
   });

@@ -14,6 +14,7 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Revisa un modelo completo y devuelve todos sus problemas a la vez, cada uno
@@ -24,17 +25,28 @@ import java.util.stream.Collectors;
  * entre una entidad y sus superclases. Cada choque se informa una sola vez,
  * en el elemento que lo declara.</p>
  *
+ * <p>Los enums comparten los nombres de clase con las superclases y las
+ * entidades; sus valores son constantes en mayúsculas que no se repiten. Un
+ * atributo enum debe apuntar a un enum del modelo y no admite
+ * restricciones.</p>
+ *
+ * <p>Las reglas de la API REST de cada entidad las revisa
+ * {@link ModelApiRules}, y sus problemas van al final.</p>
+ *
  * <p>Solo revisa reglas propias del modelo para una base relacional. Las que
  * dependen del motor elegido, como las secuencias, las revisa el plan del
  * proyecto. No tiene estado: una misma instancia sirve para cualquier modelo.</p>
  */
 public final class ModelValidator {
 
-    /** Nombre de entidad o superclase: PascalCase, letras y números ASCII. */
+    /** Nombre de entidad, superclase o enum: PascalCase, letras y números ASCII. */
     static final Pattern ENTITY_NAME = Pattern.compile("[A-Z][A-Za-z0-9]*");
 
     /** Nombre de atributo o relación: camelCase, letras y números ASCII. */
     static final Pattern MEMBER_NAME = Pattern.compile("[a-z][A-Za-z0-9]*");
+
+    /** Valor de un enum: mayúsculas y números separados por un guion bajo. */
+    static final Pattern ENUM_VALUE = Pattern.compile("[A-Z][A-Z0-9]*(_[A-Z0-9]+)*");
 
     /** Nombre de tabla, columna o secuencia: snake_case. */
     static final Pattern SQL_NAME = Pattern.compile("[a-z][a-z0-9_]*");
@@ -56,6 +68,9 @@ public final class ModelValidator {
 
     /** Quién usa los nombres y columnas de auditoría, para los mensajes. */
     private static final String AUDIT = "la auditoría";
+
+    /** Artículo masculino que se contrae tras «de». */
+    private static final String MASCULINE_ARTICLE = "el ";
 
     /**
      * Valida un modelo.
@@ -81,6 +96,8 @@ public final class ModelValidator {
             checkColumns(model, entity, derivations, issues);
         }
         checkJoinTables(model, derivations, issues);
+        checkEnums(model, issues);
+        issues.addAll(ModelApiRules.check(model));
         return new ModelValidation(issues.list());
     }
 
@@ -128,6 +145,10 @@ public final class ModelValidator {
             entity.attributes().forEach(attribute -> ids.add(attribute.id()));
             entity.relations().forEach(relation -> ids.add(relation.id()));
         }
+        for (ModelEnum modelEnum : model.enums()) {
+            ids.add(modelEnum.id());
+            modelEnum.values().forEach(value -> ids.add(value.id()));
+        }
         Set<String> seen = new HashSet<>();
         for (String id : ids) {
             if (!seen.add(id)) {
@@ -139,8 +160,8 @@ public final class ModelValidator {
     // ── Nombres de clases ────────────────────────────────────────────
 
     /**
-     * Revisa que ningún nombre de clase se repita entre superclases y
-     * entidades, sin distinguir mayúsculas.
+     * Revisa que ningún nombre de clase se repita entre superclases,
+     * entidades y enums, sin distinguir mayúsculas.
      *
      * @param model  modelo
      * @param issues donde se anotan los problemas
@@ -153,6 +174,10 @@ public final class ModelValidator {
         }
         for (Entity entity : model.entities()) {
             claimClassName(seen, entity.name(), entity.name(), entity.id(), label(entity), issues);
+        }
+        for (ModelEnum modelEnum : model.enums()) {
+            claimClassName(seen, modelEnum.name(), "el enum " + modelEnum.name(), modelEnum.id(), label(modelEnum),
+                    issues);
         }
     }
 
@@ -178,19 +203,23 @@ public final class ModelValidator {
     }
 
     /**
-     * Revisa el nombre de una entidad o superclase.
+     * Revisa el nombre de una entidad, superclase o enum.
      *
      * @param elementId elemento afectado
      * @param name      nombre
      * @param location  ubicación legible
-     * @param kind      qué es, para el mensaje: {@code la entidad} o {@code la superclase}
+     * @param kind      qué es, con artículo, para el mensaje: {@code la entidad},
+     *                  {@code la superclase} o {@code el enum}
      * @param example   nombre de ejemplo, para el mensaje
      * @param issues    donde se anotan los problemas
      */
     private static void checkClassName(final String elementId, final String name, final String location,
                                        final String kind, final String example, final Issues issues) {
         if (name.isEmpty()) {
-            issues.error(elementId, location, "El nombre de " + kind + " es obligatorio");
+            String of = kind.startsWith(MASCULINE_ARTICLE)
+                    ? "del " + kind.substring(MASCULINE_ARTICLE.length())
+                    : "de " + kind;
+            issues.error(elementId, location, "El nombre " + of + " es obligatorio");
         } else if (!ENTITY_NAME.matcher(name).matches()) {
             issues.error(elementId, location, "«" + name + "» debe estar en PascalCase sin tildes ni espacios, "
                     + "por ejemplo " + example);
@@ -231,7 +260,7 @@ public final class ModelValidator {
         String where = "las tablas que heredan de " + location;
         for (Attribute attribute : superclass.attributes()) {
             String at = member(location, attribute.name());
-            checkAttribute(attribute, at, issues);
+            checkAttribute(model, attribute, at, issues);
             addMember(members, attribute.name(), "el atributo " + attribute.name(), attribute.id(), at, location,
                     issues);
             addColumn(columns, attribute.effectiveColumnName(), "el atributo " + attribute.name(), attribute.id(),
@@ -406,7 +435,7 @@ public final class ModelValidator {
         inherit(model, entity.superclassId(), members, new HashMap<>());
         for (Attribute attribute : entity.attributes()) {
             String at = member(entity, attribute.name());
-            checkAttribute(attribute, at, issues);
+            checkAttribute(model, attribute, at, issues);
             addMember(members, attribute.name(), "el atributo " + attribute.name(), attribute.id(), at, location,
                     issues);
         }
@@ -451,19 +480,27 @@ public final class ModelValidator {
     // ── Atributos ────────────────────────────────────────────────────
 
     /**
-     * Revisa un atributo: nombre, tipo, restricciones y columna.
+     * Revisa un atributo: nombre, tipo, restricciones y columna. Un enum
+     * debe existir en el modelo y no admite restricciones.
      *
+     * @param model     modelo
      * @param attribute atributo
      * @param location  ubicación legible
      * @param issues    donde se anotan los problemas
      */
-    private static void checkAttribute(final Attribute attribute, final String location, final Issues issues) {
+    private static void checkAttribute(final DomainModel model, final Attribute attribute, final String location,
+                                       final Issues issues) {
         checkMemberName(attribute.name(), attribute.id(), location, "El nombre", issues);
         if (attribute.type().usesEnum()) {
-            issues.error(attribute.id(), location, "Los enums todavía no están disponibles: use un tipo simple");
-            return;
+            if (model.findEnum(attribute.type().enumId()).isEmpty()) {
+                issues.error(attribute.id(), location, "El enum elegido no existe: elija uno del modelo");
+            }
+            if (attribute.constraints().hasAny()) {
+                issues.error(attribute.id(), location, "Un enum no admite restricciones: solo obligatorio y único");
+            }
+        } else {
+            checkConstraints(attribute, attribute.type().scalar(), location, issues);
         }
-        checkConstraints(attribute, attribute.type().scalar(), location, issues);
         checkSqlName(attribute.id(), location, "La columna", attribute.effectiveColumnName(), issues);
     }
 
@@ -732,6 +769,47 @@ public final class ModelValidator {
         }
     }
 
+    // ── Enums ────────────────────────────────────────────────────────
+
+    /**
+     * Revisa cada enum: nombre, que tenga valores, que cada valor sea una
+     * constante válida y no se repita, y avisa si ningún atributo lo usa.
+     *
+     * @param model  modelo
+     * @param issues donde se anotan los problemas
+     */
+    private static void checkEnums(final DomainModel model, final Issues issues) {
+        Set<String> used = Stream.concat(
+                        model.superclasses().stream().flatMap(superclass -> superclass.attributes().stream()),
+                        model.entities().stream().flatMap(entity -> entity.attributes().stream()))
+                .filter(attribute -> attribute.type().usesEnum())
+                .map(attribute -> attribute.type().enumId())
+                .collect(Collectors.toSet());
+        for (ModelEnum modelEnum : model.enums()) {
+            String location = label(modelEnum);
+            checkClassName(modelEnum.id(), modelEnum.name(), location, "el enum", "EstadoPedido", issues);
+            if (modelEnum.values().isEmpty()) {
+                issues.error(modelEnum.id(), location, "Debe tener al menos un valor");
+            }
+            Set<String> names = new HashSet<>();
+            for (EnumValue value : modelEnum.values()) {
+                String at = member(location, value.name());
+                if (value.name().isEmpty()) {
+                    issues.error(value.id(), at, "El valor es obligatorio");
+                } else if (!ENUM_VALUE.matcher(value.name()).matches()) {
+                    issues.error(value.id(), at, "«" + value.name() + "» debe estar en mayúsculas, con números y "
+                            + "guion bajo, sin tildes ni espacios, por ejemplo PENDIENTE_PAGO");
+                } else if (!names.add(value.name())) {
+                    issues.error(value.id(), at, "«" + value.name() + "» se repite en " + location);
+                }
+            }
+            if (!used.contains(modelEnum.id())) {
+                issues.warning(modelEnum.id(), location, "Ningún atributo lo usa: no aparecerá en el código "
+                        + "generado");
+            }
+        }
+    }
+
     // ── Ubicaciones ──────────────────────────────────────────────────
 
     /**
@@ -755,6 +833,16 @@ public final class ModelValidator {
     }
 
     /**
+     * Nombre legible de un enum.
+     *
+     * @param modelEnum enum
+     * @return su nombre, o un texto que indica que no tiene
+     */
+    private static String label(final ModelEnum modelEnum) {
+        return modelEnum.name().isEmpty() ? "(enum sin nombre)" : modelEnum.name();
+    }
+
+    /**
      * Ubicación legible de un atributo o relación de una entidad.
      *
      * @param entity entidad
@@ -766,10 +854,10 @@ public final class ModelValidator {
     }
 
     /**
-     * Ubicación legible de un atributo o relación.
+     * Ubicación legible de un atributo, relación o valor.
      *
-     * @param owner nombre legible de la clase
-     * @param name  nombre del atributo o relación
+     * @param owner nombre legible de la clase o el enum
+     * @param name  nombre del atributo, relación o valor
      * @return por ejemplo {@code Auditable › activo}
      */
     private static String member(final String owner, final String name) {
@@ -814,6 +902,15 @@ public final class ModelValidator {
          */
         void warning(final String elementId, final String location, final String message) {
             list.add(new ModelIssue(IssueSeverity.WARNING, elementId, location, message));
+        }
+
+        /**
+         * Anota problemas encontrados por otra regla.
+         *
+         * @param issues problemas, en orden
+         */
+        void addAll(final List<ModelIssue> issues) {
+            list.addAll(issues);
         }
 
         /**

@@ -1,0 +1,78 @@
+:host {
+  display: block;
+}
+
+.title {
+  margin: 12px 0 6px;
+  font: var(--mat-sys-title-small);
+  color: var(--mat-sys-primary);
+}
+
+.docs,
+.hint {
+  margin: 4px 0 0;
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.label {
+  margin: 8px 0 4px;
+  font: var(--mat-sys-label-large);
+}
+
+/* Enlace «?» a la documentación */
+.help {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: 4px;
+  border-radius: 50%;
+  font: var(--mat-sys-label-small);
+  text-decoration: none;
+  background: var(--mat-sys-secondary-container);
+  color: var(--mat-sys-on-secondary-container);
+}
+
+/* Aviso de lo que se desmarcó solo */
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 4px 4px 4px 10px;
+  border-radius: 8px;
+  font: var(--mat-sys-body-small);
+  background: var(--mat-sys-tertiary-container);
+  color: var(--mat-sys-on-tertiary-container);
+}
+
+.features {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.feature {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+}
+
+.feature--blocked {
+  opacity: 0.7;
+}
+
+.description,
+.reason {
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.reason {
+  color: var(--mat-sys-tertiary);
+}

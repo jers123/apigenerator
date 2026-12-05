@@ -8,16 +8,53 @@
 <p class="error" role="alert" data-testid="load-error">{{ message }}</p>
 }
 
+<p class="docs" data-testid="architecture-docs">
+  Documentación:
+  @for (doc of docs; track doc.url; let last = $last) {
+  <a [href]="doc.url" target="_blank" rel="noopener">{{ doc.label }}</a>@if (!last) { · }
+  }
+</p>
+
 @if (catalog.hasValue()) {
+@let combination = matchingCombination();
+@if (combinations().length > 0) {
+<section class="section">
+  <h3 class="title">Partir de una combinación</h3>
+  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="combination">
+    <mat-select [value]="combination?.id ?? null" (selectionChange)="applyCombination($event.value)"
+      placeholder="Personalizada" aria-label="Combinación" data-testid="combination">
+      @for (item of combinations(); track item.id) {
+      <mat-option [value]="item.id">{{ item.label }}</mat-option>
+      }
+    </mat-select>
+  </mat-form-field>
+  @if (combination) {
+  <p class="hint" data-testid="combination-info">
+    <strong>{{ combination.formula }}</strong>. Conviene para {{ combination.whenToUse }}.
+    @if (combinationDoc(combination); as url) {
+    <a class="help" [href]="url" target="_blank" rel="noopener" aria-label="Documentación de la combinación"
+      data-testid="combination-doc">?</a>
+    }
+  </p>
+  } @else {
+  <p class="hint">Elige una para fijar el estilo y sus patrones; después puedes ajustarlos.</p>
+  }
+</section>
+}
+
 <section class="section">
   <h3 class="title">Estilo</h3>
   <mat-radio-group class="styles" [value]="style()" (change)="chooseStyle($event.value)"
     aria-label="Estilo de arquitectura">
     @for (item of styles(); track item.id) {
-    <mat-radio-button [value]="item.id" [attr.data-testid]="'style-' + item.id">
-      <span class="style-label">{{ item.label }}</span>
-      <span class="style-description">{{ item.description }}</span>
-    </mat-radio-button>
+    <div class="style">
+      <mat-radio-button [value]="item.id" [attr.data-testid]="'style-' + item.id">
+        <span class="style-label">{{ item.label }}</span>
+        <span class="style-description">{{ item.description }}</span>
+      </mat-radio-button>
+      <a class="help" [href]="styleDoc(item.id)" target="_blank" rel="noopener"
+        [attr.aria-label]="'Documentación de ' + item.label" [attr.data-testid]="'style-doc-' + item.id">?</a>
+    </div>
     }
   </mat-radio-group>
 </section>
@@ -47,10 +84,19 @@
     <strong>Contraindicado</strong>: rompe el estilo; se indica el motivo.
     <strong>No aplica</strong>: solo tiene sentido en sistemas distribuidos.
     Los marcados como <em>solo documentación</em> se explican en el README y el ADR, sin generar código.
+    <a [href]="compatibilityMapUrl" target="_blank" rel="noopener" data-testid="compatibility-map">Ver el mapa de
+      compatibilidad</a>
   </p>
 
   @if (removedNotice(); as notice) {
   <p class="notice" role="status" data-testid="removed-notice">{{ notice }}</p>
+  }
+
+  @for (toxic of toxicWarnings(); track toxic.id) {
+  <p class="warning" role="status" [attr.data-testid]="'toxic-' + toxic.id">
+    <strong>{{ toxic.label }}</strong>: {{ toxic.problem }}. Mejor: {{ toxic.remedy }}.
+    <a class="help" [href]="toxicDocUrl" target="_blank" rel="noopener" aria-label="Combinaciones tóxicas">?</a>
+  </p>
   }
 
   @for (section of sections(); track section.family) {
@@ -64,6 +110,10 @@
         (change)="togglePattern(pattern, $event.checked)">
         {{ pattern.label }}
       </mat-checkbox>
+      @if (patternDoc(pattern); as url) {
+      <a class="help" [href]="url" target="_blank" rel="noopener" [attr.aria-label]="'Documentación de ' + pattern.label"
+        [attr.data-testid]="'pattern-doc-' + pattern.id">?</a>
+      }
       <span class="badge" [class.badge--native]="compatibility === 'NATIVE'"
         [class.badge--compatible]="compatibility === 'COMPATIBLE'"
         [class.badge--contraindicated]="compatibility === 'CONTRAINDICATED'"

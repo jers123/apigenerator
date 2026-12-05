@@ -7,14 +7,15 @@ import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import { MatProgressBarModule } from "@angular/material/progress-bar";
 import { MatSelectModule } from "@angular/material/select";
-import { engineForm, EngineForm, replaceSqlTypes, sqlTypesFromColumnTypes, toEngineRequest } from "./engine-form";
-import { DATABASE_KINDS, DatabaseEngine } from "../database.models";
-import { SqlTypeTable } from "../sql-type-table/sql-type-table";
-import { GroupEditor } from "../../catalog/group-editor/group-editor";
-import { DatabaseApi } from "../database-api";
 import { CatalogApi } from "../../catalog/catalog-api";
 import { DependencyCategory } from "../../catalog/catalog.models";
+import { GroupEditor } from "../../catalog/group-editor/group-editor";
 import { problemMessage } from "../../shared/problem-detail";
+import { RevealOn } from "../../shared/reveal-on";
+import { DatabaseApi } from "../database-api";
+import { DATABASE_KINDS, DatabaseEngine } from "../database.models";
+import { SqlTypeTable } from "../sql-type-table/sql-type-table";
+import { engineForm, EngineForm, replaceSqlTypes, sqlTypesFromColumnTypes, toEngineRequest } from "./engine-form";
 
 /** Página con formato de la tabla de equivalencias entre tipos SQL y Java (`public/docs/tipos-datos-sql-java.md`). */
 const SQL_JAVA_TYPES_DOC = '/docs/tipos-datos-sql-java';
@@ -40,11 +41,11 @@ type Editing = CreatingEngine | EditingEngine;
  * Pantalla para administrar los motores de base de datos. Cada motor se
  * edita junto con el grupo del catálogo que aporta su driver y con su tabla
  * de tipos SQL; los tipos ANSI sirven para llenar rápido la tabla de un
- * motor nuevo.
+ * motor nuevo. La lista tiene su propio scroll y queda fija mientras se
+ * desplaza el detalle.
  */
 @Component({
-  imports: [ReactiveFormsModule, MatButtonModule, MatCheckboxModule, MatFormFieldModule, MatInputModule,
-    MatProgressBarModule, MatSelectModule, GroupEditor, SqlTypeTable],
+  imports: [ReactiveFormsModule, MatButtonModule, MatCheckboxModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, MatSelectModule, GroupEditor, SqlTypeTable, RevealOn],
   selector: 'app-engine-admin',
   styleUrl: '../../shared/admin-layout.css',
   //styleUrl: './engine-admin.css',

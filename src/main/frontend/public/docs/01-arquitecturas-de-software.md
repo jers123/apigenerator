@@ -1,6 +1,9 @@
 # Arquitecturas de software con Java, Spring Boot y Angular
 
-> Documento 1 de 3. Compañeros: `02-patrones-de-diseno.md` y `03-combinaciones-arquitectura-patrones.md`.
+<!-- resumen: Qué es la arquitectura de software, los estilos monolíticos, centrados en el dominio y distribuidos, y cómo elegir entre ellos con Java, Spring Boot y Angular. -->
+<!-- categoría: Arquitectura y patrones -->
+
+> Documento 1 de 3. Compañeros: [02-patrones-de-diseno.md](02-patrones-de-diseno.md) y [03-combinaciones-arquitectura-patrones.md](03-combinaciones-arquitectura-patrones.md).
 > Código en inglés por convención; el resto en español.
 
 ---
@@ -332,6 +335,8 @@ En la práctica Java/Spring la convención dominante es más pragmática: `Creat
 - **Lado driver:** el adaptador tiene la dependencia configurable sobre el puerto. La aplicación *no sabe* quién la está conduciendo.
 - **Lado driven:** la aplicación tiene la dependencia configurable sobre el puerto. La aplicación *sí sabe* con quién habla, porque ella inicia la conversación.
 
+**Varios adaptadores driver sobre el mismo puerto.** Un caso de uso puede tener más de un adaptador de entrada, uno por protocolo: un `@RestController` que recibe JSON y un `@Endpoint` de Spring Web Services que recibe sobres SOAP en XML. Los dos traducen su petición y llaman al mismo puerto; el hexágono no sabe cuál lo condujo, y ni JAXB ni Spring Web Services entran al núcleo. En la estructura de abajo irían en `adapter/in/web/` y `adapter/in/soap/`. Ver [REST y SOAP en el mismo proyecto](rest-y-soap.md#5-rest-y-soap-en-el-mismo-proyecto).
+
 **Estructura de paquetes (siguiendo a Hombergs, *Get Your Hands Dirty on Clean Architecture*, 2ª ed., Packt 2023 — el libro de referencia en Java para esto):**
 
 ```
@@ -359,6 +364,8 @@ com/acme/app/
 │       │   ├── web/
 │       │   │   ├── SendMoneyController.java
 │       │   │   └── dto/
+│       │   ├── soap/
+│       │   │   └── SendMoneyEndpoint.java   ← mismo puerto, mensajes SOAP (XML)
 │       │   └── messaging/
 │       └── out/
 │           ├── persistence/
@@ -990,7 +997,8 @@ class ArchitectureTest {
                 "..adapter..",
                 "org.springframework..",
                 "jakarta.persistence..",
-                "com.fasterxml.jackson..");
+                "tools.jackson..",           // Jackson 3 (Spring Boot 4)
+                "com.fasterxml.jackson..");  // Jackson 2 y las anotaciones, que siguen aquí en Jackson 3
 
     @ArchTest
     static final ArchRule hexagonal_layers =
@@ -1237,3 +1245,5 @@ Tres conclusiones honestas:
 - Vera Vera, J. B. (2023). *Arquitectura de Software con Programación Orientada a Objeto*. Polo del Conocimiento, Vol. 8 No. 12, ISSN 2550-682X.
 - Calle Gallego, J. M. (2016). *Identificación de patrones de diseño para software científico a partir de esquemas preconceptuales*. Tesis, Universidad Nacional de Colombia, Facultad de Minas, Medellín.
 - REICIS — *Revista Española de Innovación, Calidad e Ingeniería del Software*. ISSN 1885-4486. ATI. https://www.ati.es/reicis
+
+

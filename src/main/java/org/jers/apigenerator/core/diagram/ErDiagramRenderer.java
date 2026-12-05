@@ -28,11 +28,12 @@ import java.util.regex.Pattern;
  * <p>Cada entidad es una tabla con el id, la auditoría, los atributos
  * heredados, los propios y las claves foráneas que caen en ella. Las
  * superclases no tienen tabla: sus columnas se repiten en cada tabla que
- * hereda de ellas. Las relaciones N‑N tienen su tabla intermedia.</p>
+ * hereda de ellas. Las relaciones N‑N tienen su tabla intermedia. Los enums
+ * no tienen tabla: son columnas de texto.</p>
  *
  * <p>Cada columna usa el tipo SQL elegido o, si no hay o el motor no lo
  * tiene, el predeterminado de su tipo Java. Los enums usan el
- * predeterminado de {@code String}.</p>
+ * predeterminado de {@code String} con la longitud de su valor más largo.</p>
  *
  * <p>Es tolerante: omite las entidades sin nombre y las relaciones cuyo
  * destino no existe; esos errores los informa el validador. No tiene estado.</p>
@@ -167,9 +168,9 @@ public final class ErDiagramRenderer {
 			columns.add(new Column(auditType, ModelNaming.snakeCase(AuditFields.UPDATED_AT), "", false));
 		}
 		for (Superclass ancestor : model.lineage(entity.superclassId()).reversed()) {
-			ancestor.attributes().forEach(attribute -> addAttribute(columns, attribute, engine));
+			ancestor.attributes().forEach(attribute -> addAttribute(columns, model, attribute, engine));
 		}
-		entity.attributes().forEach(attribute -> addAttribute(columns, attribute, engine));
+		entity.attributes().forEach(attribute -> addAttribute(columns, model, attribute, engine));
 		for (Entity declaring : model.entities()) {
 			for (Relation relation : declaring.relations()) {
 				derivations.mappingOf(relation.id())
@@ -188,16 +189,17 @@ public final class ErDiagramRenderer {
 	 * Agrega la columna de un atributo con el tipo del motor.
 	 *
 	 * @param columns   columnas de la tabla
+	 * @param model     modelo, para la longitud de los enums
 	 * @param attribute atributo; se omite si no tiene nombre
 	 * @param engine    motor
 	 */
-	private static void addAttribute(final List<Column> columns, final Attribute attribute,
+	private static void addAttribute(final List<Column> columns, final DomainModel model, final Attribute attribute,
 									 final DatabaseEngine engine) {
 		if (attribute.name().isEmpty()) {
 			return;
 		}
-		columns.add(new Column(SQL_TYPES.attributeColumnType(engine, attribute), attribute.effectiveColumnName(),
-				attribute.unique() ? UNIQUE_KEY : "", attribute.required()));
+		columns.add(new Column(SQL_TYPES.attributeColumnType(engine, model, attribute),
+				attribute.effectiveColumnName(), attribute.unique() ? UNIQUE_KEY : "", attribute.required()));
 	}
 
 	/**
@@ -259,12 +261,12 @@ public final class ErDiagramRenderer {
 	 *
 	 * @param out       texto del diagrama
 	 * @param left      tabla de la izquierda
-	 * @param leftCard  cardinalidad del lado izquierdo, por ejemplo {@code ||}
-	 * @param line      {@code --} o {@code ..}
-	 * @param rightCard cardinalidad del lado derecho, por ejemplo {@code o{}
+	 * @param leftCard  cardinalidad del lado izquierdo, por ejemplo <code>||</code>
+	 * @param line      <code>--</code> o <code>..</code>
+	 * @param rightCard cardinalidad del lado derecho, por ejemplo <code>o{</code>
 	 * @param right     tabla de la derecha
 	 * @param label     etiqueta
-	*/
+	 */
 	private static void relationship(final StringBuilder out, final String left, final String leftCard,
 									 final String line, final String rightCard, final String right,
 									 final String label) {

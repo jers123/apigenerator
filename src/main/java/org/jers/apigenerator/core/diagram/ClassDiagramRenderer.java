@@ -4,30 +4,36 @@ import org.jers.apigenerator.core.model.Attribute;
 import org.jers.apigenerator.core.model.AuditFields;
 import org.jers.apigenerator.core.model.DomainModel;
 import org.jers.apigenerator.core.model.Entity;
+import org.jers.apigenerator.core.model.EnumValue;
 import org.jers.apigenerator.core.model.IdPlacement;
 import org.jers.apigenerator.core.model.InverseRelation;
 import org.jers.apigenerator.core.model.ModelDerivations;
+import org.jers.apigenerator.core.model.ModelEnum;
 import org.jers.apigenerator.core.model.Relation;
 import org.jers.apigenerator.core.model.Superclass;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Dibuja el diagrama de clases de un modelo con los tipos Java, en Mermaid
  * {@code classDiagram}.
  *
- * <p>Las superclases llevan {@code <<MappedSuperclass>>} y las entidades
- * {@code <<Entity>>}; la herencia se dibuja con flechas. El id y la
- * auditoría van en la superclase raíz o en cada entidad, según el modelo.
- * Los miembros siguen la notación UML {@code -nombre : Tipo}. Cada relación
- * aparece como campo en las dos clases si es bidireccional, y como una línea
- * con sus multiplicidades.</p>
+ * <p>Las superclases llevan {@code <<MappedSuperclass>>}, las entidades
+ * {@code <<Entity>>} y los enums {@code <<enumeration>>} con sus valores;
+ * la herencia se dibuja con flechas. El id y la auditoría van en la
+ * superclase raíz o en cada entidad, según el modelo. Los miembros siguen la
+ * notación UML {@code -nombre : Tipo}; un atributo enum lleva el nombre del
+ * enum como tipo y su clase apunta al enum con una dependencia punteada.
+ * Cada relación aparece como campo en las dos clases si es bidireccional, y
+ * como una línea con sus multiplicidades.</p>
  *
- * <p>Es tolerante: omite las clases sin nombre y las relaciones cuyo
+ * <p>Es tolerante: omite las clases y enums sin nombre y las relaciones cuyo
  * destino no existe. No tiene estado.</p>
  */
 public final class ClassDiagramRenderer {
@@ -37,6 +43,9 @@ public final class ClassDiagramRenderer {
 
 	/** Estereotipo de las superclases. */
 	static final String MAPPED_SUPERCLASS = "MappedSuperclass";
+
+	/** Estereotipo de los enums. */
+	static final String ENUMERATION = "enumeration";
 
 	/** Sangría de las clases y las líneas. */
 	private static final String INDENT = "    ";
@@ -50,7 +59,7 @@ public final class ClassDiagramRenderer {
 	/** Separador UML entre el nombre y el tipo. */
 	private static final String TYPE_SEPARATOR = " : ";
 
-	/** Tipo de un atributo enum; los enums aún no están disponibles. */
+	/** Tipo de un atributo cuyo enum no existe o no tiene nombre. */
 	private static final String ENUM_TYPE = "Enum";
 
 	/**
@@ -64,6 +73,7 @@ public final class ClassDiagramRenderer {
 		Objects.requireNonNull(model, "model es obligatorio");
 		ModelDerivations derivations = new ModelDerivations(model);
 		Map<String, String> names = classNames(model);
+		Map<String, String> enumNames = enumNames(model);
 		boolean idInRoot = model.idSettings().placement() == IdPlacement.ROOT_SUPERCLASS;
 		StringBuilder out = new StringBuilder("classDiagram\n");
 		List<DiagramNode> nodes = new ArrayList<>();
@@ -77,7 +87,7 @@ public final class ClassDiagramRenderer {
 			if (idInRoot && superclass.parentId() == null) {
 				members.addAll(baseMembers(model));
 			}
-			superclass.attributes().forEach(attribute -> addAttribute(members, attribute));
+			superclass.attributes().forEach(attribute -> addAttribute(members, attribute, enumNames));
 			writeClass(out, name, MAPPED_SUPERCLASS, members);
 			nodes.add(new DiagramNode(name, superclass.id()));
 		}
@@ -91,7 +101,7 @@ public final class ClassDiagramRenderer {
 			if (!idInRoot) {
 				members.addAll(baseMembers(model));
 			}
-			entity.attributes().forEach(attribute -> addAttribute(members, attribute));
+			entity.attributes().forEach(attribute -> addAttribute(members, attribute, enumNames));
 			for (Relation relation : entity.relations()) {
 				String target = names.get(relation.targetEntityId());
 				if (target != null && !relation.name().isEmpty()) {
@@ -108,6 +118,20 @@ public final class ClassDiagramRenderer {
 			nodes.add(new DiagramNode(name, entity.id()));
 		}
 
+		for (ModelEnum modelEnum : model.enums()) {
+			String name = enumNames.get(modelEnum.id());
+			if (name == null) {
+				continue;
+			}
+			List<String> values = modelEnum.values().stream()
+					.map(EnumValue::name)
+					.filter(value -> !value.isEmpty())
+					.map(MermaidText::identifier)
+					.toList();
+			writeClass(out, name, ENUMERATION, values);
+			nodes.add(new DiagramNode(name, modelEnum.id()));
+		}
+
 		for (Superclass superclass : model.superclasses()) {
 			inheritance(out, names, superclass.parentId(), superclass.id());
 		}
@@ -122,6 +146,12 @@ public final class ClassDiagramRenderer {
 					relationLine(out, relation, source, target);
 				}
 			}
+		}
+		for (Superclass superclass : model.superclasses()) {
+			enumDependencies(out, names.get(superclass.id()), superclass.attributes(), enumNames);
+		}
+		for (Entity entity : model.entities()) {
+			enumDependencies(out, names.get(entity.id()), entity.attributes(), enumNames);
 		}
 		return new Diagram(out.toString(), nodes);
 	}
@@ -142,6 +172,22 @@ public final class ClassDiagramRenderer {
 		for (Entity entity : model.entities()) {
 			if (!entity.name().isEmpty()) {
 				names.put(entity.id(), MermaidText.identifier(entity.name()));
+			}
+		}
+		return names;
+	}
+
+	/**
+	 * Identificador de cada enum con nombre.
+	 *
+	 * @param model modelo
+	 * @return enum por id interno, en el orden del modelo
+	 */
+	private static Map<String, String> enumNames(final DomainModel model) {
+		Map<String, String> names = new LinkedHashMap<>();
+		for (ModelEnum modelEnum : model.enums()) {
+			if (!modelEnum.name().isEmpty()) {
+				names.put(modelEnum.id(), MermaidText.identifier(modelEnum.name()));
 			}
 		}
 		return names;
@@ -171,12 +217,17 @@ public final class ClassDiagramRenderer {
 	 *
 	 * @param members   miembros de la clase
 	 * @param attribute atributo; se omite si no tiene nombre
+	 * @param enumNames enums por id interno
 	 */
-	private static void addAttribute(final List<String> members, final Attribute attribute) {
-		if (!attribute.name().isEmpty()) {
-			members.add(member(attribute.name(),
-					attribute.type().usesEnum() ? ENUM_TYPE : attribute.type().scalar().getJavaType()));
+	private static void addAttribute(final List<String> members, final Attribute attribute,
+									 final Map<String, String> enumNames) {
+		if (attribute.name().isEmpty()) {
+			return;
 		}
+		String type = attribute.type().usesEnum()
+				? enumNames.getOrDefault(attribute.type().enumId(), ENUM_TYPE)
+				: attribute.type().scalar().getJavaType();
+		members.add(member(attribute.name(), type));
 	}
 
 	/**
@@ -233,6 +284,29 @@ public final class ClassDiagramRenderer {
 		if (parent != null && child != null) {
 			out.append(INDENT).append(parent).append(" <|-- ").append(child).append('\n');
 		}
+	}
+
+	/**
+	 * Escribe una dependencia punteada de una clase hacia cada enum que usan
+	 * sus atributos, una sola vez por enum.
+	 *
+	 * @param out        texto del diagrama
+	 * @param className  clase que usa los enums, o {@code null} si no tiene nombre
+	 * @param attributes atributos propios de la clase
+	 * @param enumNames  enums por id interno
+	 */
+	private static void enumDependencies(final StringBuilder out, final String className,
+										 final List<Attribute> attributes, final Map<String, String> enumNames) {
+		if (className == null) {
+			return;
+		}
+		Set<String> used = new LinkedHashSet<>();
+		for (Attribute attribute : attributes) {
+			if (attribute.type().usesEnum() && enumNames.containsKey(attribute.type().enumId())) {
+				used.add(enumNames.get(attribute.type().enumId()));
+			}
+		}
+		used.forEach(enumName -> out.append(INDENT).append(className).append(" ..> ").append(enumName).append('\n'));
 	}
 
 	/**

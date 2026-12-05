@@ -6,6 +6,19 @@
   padding: 16px 24px;
 }
 
+.back {
+  display: inline-block;
+  margin-bottom: 8px;
+  font: var(--mat-sys-label-large);
+  color: var(--mat-sys-primary);
+  text-decoration: none;
+}
+
+.back:hover,
+.back:focus-visible {
+  text-decoration: underline;
+}
+
 .loading {
   height: 4px;
   margin-bottom: 8px;

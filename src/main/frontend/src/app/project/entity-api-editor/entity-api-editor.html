@@ -1,0 +1,69 @@
+<section class="block">
+  <h4 class="subtitle">Operaciones</h4>
+  <div class="operations">
+    @for (operation of operations; track operation.value) {
+    <mat-checkbox [checked]="isOn(operation.value)" (change)="toggleOperation(operation.value, $event.checked)"
+      [attr.data-testid]="'operation-' + operation.value">
+      <code>{{ operation.httpMethod }} {{ operation.pathSuffix || '/' }}</code> · {{ operation.label }}
+    </mat-checkbox>
+    }
+  </div>
+</section>
+
+<section class="block">
+  <h4 class="subtitle">Listado</h4>
+  <mat-button-toggle-group [value]="value().listing" (change)="chooseListing($event.value)" [disabled]="!lists()"
+    aria-label="Forma del listado" data-testid="listing">
+    @for (mode of listingModes; track mode.value) {
+    <mat-button-toggle [value]="mode.value">{{ mode.label }}</mat-button-toggle>
+    }
+  </mat-button-toggle-group>
+  @if (!lists()) {
+  <p class="hint" data-testid="listing-off">Active «Listar» para elegir cómo se devuelve el listado.</p>
+  }
+</section>
+
+<section class="block">
+  <h4 class="subtitle">Búsquedas por atributo único</h4>
+  @for (option of lookupOptions(); track option.id) {
+  <mat-checkbox [checked]="looksUp(option.id)" (change)="toggleLookup(option.id, $event.checked)"
+    [attr.data-testid]="'lookup-' + option.id">
+    <code>GET /por-…/{{ '{' + option.label + '}' }}</code> · Buscar por {{ option.label }}
+    @if (!option.available) {
+    <span class="stale">(ya no admite búsqueda: quítela)</span>
+    }
+  </mat-checkbox>
+  } @empty {
+  <p class="hint" data-testid="no-lookups">
+    Marque un atributo como «Único» (y que no sea de solo escritura) para poder buscar por él.
+  </p>
+  }
+</section>
+
+<section class="block">
+  <h4 class="subtitle">Rutas</h4>
+  @if (routes().length > 0) {
+  <table class="routes" data-testid="routes">
+    <thead>
+      <tr>
+        <th>Método</th>
+        <th>Ruta</th>
+        <th>Código</th>
+        <th>Qué hace</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (route of routes(); track $index) {
+      <tr [attr.data-testid]="'route-' + $index">
+        <td><code>{{ route.httpMethod }}</code></td>
+        <td><code>{{ route.path }}</code></td>
+        <td>{{ route.successStatus }}</td>
+        <td>{{ route.description }}</td>
+      </tr>
+      }
+    </tbody>
+  </table>
+  } @else {
+  <p class="hint" data-testid="no-routes">Sin rutas: la entidad se genera sin controlador.</p>
+  }
+</section>

@@ -2,7 +2,7 @@ import { TestBed } from "@angular/core/testing";
 import { FormArray } from "@angular/forms";
 import { AttributeTable } from "./attribute-table";
 import { DatabaseEngine } from "../../database/database.models";
-import { Attribute, AttributeConstraints, ModelIssue, ScalarType } from "../../model/model.models";
+import { Attribute, AttributeConstraints, ModelEnum, ModelIssue, ScalarType } from "../../model/model.models";
 import { attributeForm, AttributeForm, NO_CONSTRAINTS } from "../../model/model-form";
 
 describe('AttributeTable', () => {
@@ -27,6 +27,13 @@ describe('AttributeTable', () => {
   const foto = attribute('a-foto', 'foto', 'BYTES', { ...NO_CONSTRAINTS, maxLength: 1024 });
   const espera = attribute('a-espera', 'espera', 'DURATION');
 
+  /** Enum de estados. */
+  const status: ModelEnum = { id: 'n-estado', name: 'EstadoPedido', values: [{ id: 'v-1', name: 'PAGADO', label: null }] };
+  /** Enum que va antes en orden alfabético. */
+  const area: ModelEnum = { id: 'n-area', name: 'Area', values: [] };
+  /** Atributo que usa el enum de estados. */
+  const estado: Attribute = { ...attribute('a-estado', 'estado', 'STRING'), type: { scalar: null, enumId: 'n-estado' } };
+
   /** PostgreSQL con tres textos, un entero y un decimal. */
   const engine: DatabaseEngine = {
     id: 'postgresql', label: 'PostgreSQL', driverGroupId: 'postgresql-driver', embedded: false, defaultPort: 5432,
@@ -50,6 +57,7 @@ describe('AttributeTable', () => {
     columns: Readonly<Record<string, string>> = {},
     issues: readonly ModelIssue[] = [],
     withEngine: DatabaseEngine | null = null,
+    enums: readonly ModelEnum[] = [],
   ) {
     const array = new FormArray<AttributeForm>(attributes.map((a) => attributeForm(a)));
     const fixture = TestBed.createComponent(AttributeTable);
@@ -57,6 +65,7 @@ describe('AttributeTable', () => {
     fixture.componentRef.setInput('columns', columns);
     fixture.componentRef.setInput('issues', issues);
     fixture.componentRef.setInput('engine', withEngine);
+    fixture.componentRef.setInput('enums', enums);
     await settle();
     return { fixture, array };
   }
@@ -77,6 +86,16 @@ describe('AttributeTable', () => {
     return [...document.querySelectorAll<HTMLElement>('mat-option')];
   }
 
+  /** Abre un selector y elige la opción con ese texto. */
+  async function pick(testId: string, text: string): Promise<void> {
+    (await openSelect(testId)).find((o) => o.textContent?.trim() === text)!.click();
+    await settle();
+  }
+
+  /** Títulos de los grupos del selector abierto. */
+  const groupLabels = () =>
+    [...document.querySelectorAll<HTMLElement>('.mat-mdc-optgroup-label')].map((g) => g.textContent?.trim());
+
   it('muestra la columna derivada en gris y el resumen de las restricciones', async () => {
     const { fixture } = await render([nombre], { 'a-nombre': 'nombre' });
 
@@ -96,20 +115,21 @@ describe('AttributeTable', () => {
   });
 
   it('sin base de desarrollo ofrece los tipos Java en orden alfabético', async () => {
-    await render([nombre]);
+    const { fixture } = await render([nombre]);
+    expect(byTestId(page(fixture), 'attribute-type-a-nombre')?.textContent).toContain('String');
 
     const options = (await openSelect('attribute-type-a-nombre')).map((o) => o.textContent?.trim());
 
     expect(options).toHaveLength(22);
     expect(options.slice(0, 5)).toEqual(['BigDecimal', 'BigInteger', 'Boolean', 'Byte', 'byte[]']);
     expect(options.at(-1)).toBe('ZonedDateTime');
+    expect(groupLabels()).toEqual([]);
   });
 
   it('al cambiar el tipo quita las restricciones que el nuevo no admite', async () => {
     const { fixture, array } = await render([nombre]);
 
-    (await openSelect('attribute-type-a-nombre')).find((o) => o.textContent?.trim() === 'Integer')!.click();
-    await settle();
+    await pick('attribute-type-a-nombre', 'Integer');
 
     expect(array.at(0).controls.type.value).toBe('INTEGER');
     expect(array.at(0).controls.constraints.getRawValue()).toEqual({ ...NO_CONSTRAINTS, pattern: '' });
@@ -129,9 +149,8 @@ describe('AttributeTable', () => {
     expect(byTestId(page(fixture), 'attribute-sql-type-a-nombre')?.textContent).toContain('varchar({length}) - (String)');
 
     const options = await openSelect('attribute-sql-type-a-nombre');
-    const groups = [...document.querySelectorAll<HTMLElement>('.mat-mdc-optgroup-label')].map((g) => g.textContent?.trim());
 
-    expect(groups).toEqual(['BigDecimal', 'Integer', 'String']);
+    expect(groupLabels()).toEqual(['BigDecimal', 'Integer', 'String']);
     expect(options.map((o) => o.textContent?.trim())).toEqual([
       'numeric({precision},{scale}) (predeterminado)',
       'integer (predeterminado)',
@@ -144,9 +163,7 @@ describe('AttributeTable', () => {
   it('elegir un tipo SQL de otro tipo Java cambia el tipo, guarda la plantilla y limpia restricciones', async () => {
     const { array } = await render([nombre], {}, [], engine);
 
-    (await openSelect('attribute-sql-type-a-nombre')).find((o) => o.textContent?.trim() === 'integer (predeterminado)')!
-      .click();
-    await settle();
+    await pick('attribute-sql-type-a-nombre', 'integer (predeterminado)');
 
     expect(array.at(0).controls.type.value).toBe('INTEGER');
     expect(array.at(0).controls.sqlType.value).toBe('integer');
@@ -156,9 +173,7 @@ describe('AttributeTable', () => {
   it('elegir el predeterminado también guarda su plantilla', async () => {
     const { array } = await render([{ ...nombre, sqlType: 'text' }], {}, [], engine);
 
-    (await openSelect('attribute-sql-type-a-nombre'))
-      .find((o) => o.textContent?.trim() === 'varchar({length}) (predeterminado)')!.click();
-    await settle();
+    await pick('attribute-sql-type-a-nombre', 'varchar({length}) (predeterminado)');
 
     expect(array.at(0).controls.sqlType.value).toBe('varchar({length})');
     expect(array.at(0).controls.constraints.controls.maxLength.value).toBe(120);
@@ -216,7 +231,7 @@ describe('AttributeTable', () => {
 
     await click(byTestId(page(fixture), 'attribute-toggle-a-hora'));
 
-    expect(byTestId(page(fixture), 'no-constraints')).not.toBeNull();
+    expect(byTestId(page(fixture), 'no-constraints')?.textContent).toContain('Este tipo no admite restricciones');
   });
 
   it('una duración tampoco admite restricciones', async () => {
@@ -247,5 +262,119 @@ describe('AttributeTable', () => {
 
     expect(array.length).toBe(0);
     expect(byTestId(page(fixture), 'no-attributes')).not.toBeNull();
+  });
+
+  describe('enums', () => {
+    it('sin base de desarrollo los ofrece al final, en su grupo y en orden alfabético', async () => {
+      await render([nombre], {}, [], null, [status, area, { id: 'n-vacio', name: '  ', values: [] }]);
+
+      const options = (await openSelect('attribute-type-a-nombre')).map((o) => o.textContent?.trim());
+
+      expect(options).toHaveLength(25);
+      expect(options.slice(22)).toEqual(['(enum sin nombre)', 'Area', 'EstadoPedido']);
+      expect(groupLabels()).toEqual(['Enums']);
+    });
+
+    it('con base de desarrollo los ofrece después de los tipos SQL', async () => {
+      await render([nombre], {}, [], engine, [status]);
+
+      const options = (await openSelect('attribute-sql-type-a-nombre')).map((o) => o.textContent?.trim());
+
+      expect(groupLabels()).toEqual(['BigDecimal', 'Integer', 'String', 'Enums']);
+      expect(options.at(-1)).toBe('EstadoPedido');
+    });
+
+    it('elegir un enum lo guarda, quita el tipo SQL y todas las restricciones', async () => {
+      const { fixture, array } = await render([{ ...nombre, sqlType: 'text' }], {}, [], engine, [status]);
+
+      await pick('attribute-sql-type-a-nombre', 'EstadoPedido');
+
+      const a = array.at(0).controls;
+      expect(a.enumId.value).toBe('n-estado');
+      expect(a.sqlType.value).toBeNull();
+      expect(a.constraints.getRawValue()).toEqual({ ...NO_CONSTRAINTS, pattern: '' });
+      expect(byTestId(page(fixture), 'attribute-sql-type-a-nombre')?.textContent).toContain('EstadoPedido (enum)');
+      expect(byTestId(page(fixture), 'attribute-summary-a-nombre')).toBeNull();
+
+      await click(byTestId(page(fixture), 'attribute-toggle-a-nombre'));
+      expect(byTestId(page(fixture), 'no-constraints')?.textContent).toContain('Un enum no admite restricciones');
+    });
+
+    it('de un enum a un tipo Java, el atributo deja de usar el enum', async () => {
+      const { fixture, array } = await render([estado], {}, [], null, [status]);
+      expect(byTestId(page(fixture), 'attribute-type-a-estado')?.textContent).toContain('EstadoPedido (enum)');
+
+      await pick('attribute-type-a-estado', 'Integer');
+
+      expect(array.at(0).controls.enumId.value).toBeNull();
+      expect(array.at(0).controls.type.value).toBe('INTEGER');
+      expect(byTestId(page(fixture), 'attribute-type-a-estado')?.textContent).toContain('Integer');
+    });
+
+    it('de un enum a un tipo SQL, el atributo toma su tipo Java y la plantilla', async () => {
+      const { array } = await render([estado], {}, [], engine, [status]);
+
+      await pick('attribute-sql-type-a-estado', 'text');
+
+      const a = array.at(0).controls;
+      expect(a.enumId.value).toBeNull();
+      expect(a.type.value).toBe('STRING');
+      expect(a.sqlType.value).toBe('text');
+    });
+
+    it('un enum que ya no existe se indica en el selector', async () => {
+      const { fixture } = await render([estado]);
+
+      expect(byTestId(page(fixture), 'attribute-type-a-estado')?.textContent).toContain('Enum inexistente');
+    });
+  });
+
+  describe('API', () => {
+    /** Texto de las opciones de un selector abierto, sin cerrarlo. */
+    const optionTexts = async (testId: string) => (await openSelect(testId)).map((o) => o.textContent?.trim());
+
+    it('un texto ofrece filtrar por «contiene» y lo muestra en el resumen', async () => {
+      const { fixture, array } = await render([nombre]);
+      await click(byTestId(page(fixture), 'attribute-toggle-a-nombre'));
+
+      expect(await optionTexts('filter')).toEqual(['Sin filtro', 'Contiene']);
+      [...document.querySelectorAll<HTMLElement>('mat-option')].find((o) => o.textContent?.trim() === 'Contiene')!
+        .click();
+      await settle();
+
+      expect(array.at(0).controls.filter.value).toBe('CONTAINS');
+      expect(byTestId(page(fixture), 'attribute-summary-a-nombre')?.textContent).toContain('filtro: contiene');
+    });
+
+    it('un entero ofrece igualdad o rango; un enum, solo igualdad', async () => {
+      const numbers = await render([attribute('a-edad', 'edad', 'INTEGER')]);
+      await click(byTestId(page(numbers.fixture), 'attribute-toggle-a-edad'));
+      expect(await optionTexts('filter')).toEqual(['Sin filtro', 'Igual a', 'Rango']);
+      document.body.click();
+      await settle();
+      numbers.fixture.destroy();
+
+      const withEnum = await render([estado], {}, [], null, [status]);
+      await click(byTestId(page(withEnum.fixture), 'attribute-toggle-a-estado'));
+      expect(await optionTexts('filter')).toEqual(['Sin filtro', 'Igual a']);
+    });
+
+    it('el acceso elegido aparece en el resumen', async () => {
+      const { fixture, array } = await render([attribute('a-clave', 'clave', 'STRING')]);
+      await click(byTestId(page(fixture), 'attribute-toggle-a-clave'));
+
+      await pick('access', 'Solo escritura');
+
+      expect(array.at(0).controls.access.value).toBe('WRITE_ONLY');
+      expect(byTestId(page(fixture), 'attribute-summary-a-clave')?.textContent).toContain('solo escritura');
+    });
+
+    it('al cambiar a un tipo que no admite el filtro, se quita', async () => {
+      const { array } = await render([{ ...nombre, filter: 'CONTAINS' }]);
+
+      await pick('attribute-type-a-nombre', 'Integer');
+
+      expect(array.at(0).controls.filter.value).toBe('NONE');
+    });
   });
 });

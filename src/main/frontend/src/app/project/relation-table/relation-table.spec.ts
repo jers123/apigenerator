@@ -161,4 +161,38 @@ describe('RelationTable', () => {
     await click(byTestId(fixture, 'relation-delete-r-cliente'));
     expect(array.length).toBe(0);
   });
+
+  describe('sub‑recurso', () => {
+    it('una 1‑N lo ofrece para listar desde esta entidad y lo guarda', async () => {
+      const { fixture, array } = await render([relation('r-lineas', 'lineas', 'e-producto', 'ONE_TO_MANY')]);
+
+      expect(byTestId(fixture, 'relation-subresource-r-lineas')?.textContent).toContain('listar «lineas» desde esta entidad');
+      await click(page(fixture).querySelector<HTMLElement>('[data-testid="relation-subresource-r-lineas"] input'));
+
+      expect(array.at(0).controls.subresource.value).toBe(true);
+    });
+
+    it('una N‑1 se lista desde el destino con el inverso, y sin inverso lo pide', async () => {
+      const withInverse = await render([{ ...cliente, inverseName: 'pedidos' }]);
+      expect(byTestId(withInverse.fixture, 'relation-subresource-r-cliente')?.textContent)
+        .toContain('listar «pedidos» desde Cliente');
+      withInverse.fixture.destroy();
+
+      const without = await render([cliente]);
+      expect(byTestId(without.fixture, 'relation-subresource-r-cliente')?.textContent).toContain('necesita nombre inverso');
+    });
+
+    it('una N‑N no lo ofrece y al pasar a N‑N se quita', async () => {
+      const { fixture, array } = await render([
+        productos,
+        { ...relation('r-lineas', 'lineas', 'e-producto', 'ONE_TO_MANY'), subresource: true },
+      ]);
+      expect(byTestId(fixture, 'relation-subresource-r-productos')).toBeNull();
+
+      await choose('relation-cardinality-r-lineas', CARDINALITIES.find((c) => c.value === 'MANY_TO_MANY')!.label);
+
+      expect(array.at(1).controls.subresource.value).toBe(false);
+      expect(byTestId(fixture, 'relation-subresource-r-lineas')).toBeNull();
+    });
+  });
 });

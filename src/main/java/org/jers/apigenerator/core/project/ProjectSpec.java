@@ -24,7 +24,10 @@ import java.util.stream.Stream;
  * proceso.</p>
  *
  * <p>Reglas de las opciones: los diagramas que usan tipos SQL necesitan una
- * base de desarrollo, y la colección Postman necesita al menos una entidad.</p>
+ * base de desarrollo, la colección Postman necesita al menos una entidad,
+ * cada característica del estilo de código debe servir para la versión de
+ * Java, la pila, el Javadoc y los contenedores elegidos, y cada opción del
+ * estilo de las pruebas debe servir para el modelo y la base de datos.</p>
  *
  * @param metadata           identidad del proyecto
  * @param build              opciones de construcción y ejecución
@@ -37,7 +40,8 @@ import java.util.stream.Stream;
  *                           {@code groupId:artifactId}; lo que no figura usa
  *                           la versión del catálogo
  * @param architecture       estilo, reparto en módulos y patrones
- * @param options            Javadoc, pruebas, configuración, diagramas y Postman
+ * @param options            Javadoc, pruebas, configuración, diagramas, Postman,
+ *                           estilo de código y estilo de pruebas
  * @param security           seguridad elegida; {@link SecuritySelection#none()} si no tiene
  * @param model              modelo de dominio; {@code null} equivale a {@link DomainModel#empty()}
  */
@@ -66,8 +70,12 @@ public record ProjectSpec(
      *                                   una versión está en blanco, la base
      *                                   de pruebas no tiene base de desarrollo
      *                                   o pruebas que la usen, un diagrama
-     *                                   necesita una base que no hay o la
-     *                                   colección Postman no tiene entidades
+     *                                   necesita una base que no hay, la
+     *                                   colección Postman no tiene entidades,
+     *                                   una característica del estilo de
+     *                                   código no sirve para el proyecto o
+     *                                   una opción del estilo de las pruebas
+     *                                   no sirve para el modelo o la base
      */
     public ProjectSpec {
         Objects.requireNonNull(metadata, "metadata es obligatorio");
@@ -105,6 +113,8 @@ public record ProjectSpec(
             throw new DomainValidationException("La colección Postman prueba las APIs de las entidades: agregue "
                     + "al menos una entidad en el paso Modelo o desactive la colección en Opciones");
         }
+        options.codeStyle().requireFits(build, options.javadoc());
+        options.testStyle().requireFits(TestStyleContext.of(model, database != null));
     }
 
     /**

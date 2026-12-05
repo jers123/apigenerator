@@ -1,12 +1,15 @@
 import { FormArray, FormControl, FormGroup, ValidatorFn } from "@angular/forms";
-import { DependencyCategory, DependencyDefinition, DependencyKind, GradleScope, GroupDefinition, MavenScope } from "../catalog.models";
 import { ArtifactCoordinates } from "../../version/version.models";
+import { DependencyCategory, DependencyDefinition, DependencyKind, GradleScope, GroupDefinition, MavenScope } from "../catalog.models";
 
 /** Formato de un id estable; igual que `Preconditions.requireSlug` del backend. */
 export const SLUG_PATTERN = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
+/** Formato de un id de plugin de Gradle; igual que `Dependency` del backend. */
+export const GRADLE_PLUGIN_ID_PATTERN = /^[A-Za-z0-9]+([.-][A-Za-z0-9]+)*$/;
+
 /** Categorías que se administran sin motor; DATABASE va siempre con su motor. */
-export const STANDALONE_CATEGORIES: readonly DependencyCategory[] = ['SPRING', 'OTHER', 'MAVEN', 'GRADLE'];
+export const STANDALONE_CATEGORIES: readonly DependencyCategory[] = ['SPRING', 'OTHER', 'TEST', 'MAVEN', 'GRADLE'];
 
 /** Nombre legible de cada categoría, igual que en el backend. */
 export const CATEGORY_LABELS: Readonly<Record<DependencyCategory, string>> = {
@@ -15,7 +18,14 @@ export const CATEGORY_LABELS: Readonly<Record<DependencyCategory, string>> = {
   SPRING: 'Spring',
   DATABASE: 'Database',
   OTHER: 'Other',
+  TEST: 'Testing',
 };
+
+/** Ámbito de Maven de las librerías de un grupo de pruebas. */
+export const TEST_MAVEN_SCOPE: MavenScope = 'TEST';
+
+/** Configuraciones de Gradle permitidas en las librerías de un grupo de pruebas. */
+export const TEST_GRADLE_SCOPES: readonly GradleScope[] = ['TEST_IMPLEMENTATION', 'TEST_RUNTIME_ONLY', 'TEST_COMPILE_ONLY'];
 
 /** Formulario de una dependencia del grupo. */
 export type DependencyForm = FormGroup<{
@@ -33,6 +43,8 @@ export type DependencyForm = FormGroup<{
   mavenScope: FormControl<MavenScope | null>;
   /** Configuración en Gradle; solo cuenta para librerías. */
   gradleScope: FormControl<GradleScope | null>;
+  /** Id del plugin en Gradle; solo cuenta para plugins; vacío si no tiene. */
+  gradlePluginId: FormControl<string>;
   /** Si se incluye siempre que su grupo está activo. */
   includedByDefault: FormControl<boolean>;
   /** Si pertenece a la pila reactiva. */
@@ -97,6 +109,67 @@ const reactiveNotByDefault: ValidatorFn = (control) => {
 };
 
 /**
+ * Valida el formato del id de plugin de Gradle de un plugin, si lo tiene.
+ * En las filas que no son plugins el id no se envía, así que no cuenta.
+ * @param control fila de dependencia
+ * @returns `{ gradlePluginIdPattern: true }` si el id escrito no es válido
+ */
+const gradlePluginIdFormat: ValidatorFn = (control) => {
+  const { kind, gradlePluginId } = (control as DependencyForm).getRawValue();
+  const id = gradlePluginId.trim();
+  return kind === 'PLUGIN' && id !== '' && !GRADLE_PLUGIN_ID_PATTERN.test(id) ? { gradlePluginIdPattern: true } : null;
+};
+
+/**
+ * Indica si una fila es un plugin sin id de Gradle.
+ * @param row fila de dependencia
+ * @returns `true` si es un plugin y su id está vacío
+ */
+export function missingGradlePluginId(row: DependencyForm): boolean {
+  const { kind, gradlePluginId } = row.getRawValue();
+  return kind === 'PLUGIN' && gradlePluginId.trim() === '';
+}
+
+/**
+ * Indica si una fila es una librería sin ámbito de prueba; igual que la
+ * regla de los grupos de pruebas del backend.
+ * @param row fila de dependencia
+ * @returns `true` si es una librería y su ámbito de Maven no es `TEST` o
+ *   su configuración de Gradle no es de pruebas
+ */
+export function missingTestScope(row: DependencyForm): boolean {
+  const { kind, mavenScope, gradleScope } = row.getRawValue();
+  return kind === 'LIBRARY'
+    && (mavenScope !== TEST_MAVEN_SCOPE || gradleScope === null || !TEST_GRADLE_SCOPES.includes(gradleScope));
+}
+
+/**
+ * En un grupo de Gradle, exige el id de cada plugin: es lo que se escribe en
+ * el bloque `plugins` de `build.gradle`.
+ * @param control formulario del grupo
+ * @returns `{ gradlePluginIdRequired: true }` si algún plugin no lo tiene
+ */
+const gradlePluginIds: ValidatorFn = (control) => {
+  const form = control as GroupForm;
+  return form.controls.category.value === 'GRADLE' && form.controls.dependencies.controls.some(missingGradlePluginId)
+    ? { gradlePluginIdRequired: true }
+    : null;
+};
+
+/**
+ * En un grupo de pruebas, exige ámbito de prueba en cada librería. Las demás
+ * categorías pueden traer librerías de prueba junto a las normales.
+ * @param control formulario del grupo
+ * @returns `{ testScopeRequired: true }` si alguna librería no lo tiene
+ */
+const testScopes: ValidatorFn = (control) => {
+  const form = control as GroupForm;
+  return form.controls.category.value === 'TEST' && form.controls.dependencies.controls.some(missingTestScope)
+    ? { testScopeRequired: true }
+    : null;
+};
+
+/**
  * Crea el formulario de una dependencia.
  * @param definition dependencia existente; sin ella, una librería nueva
  *   en `COMPILE`/`IMPLEMENTATION` incluida por defecto
@@ -112,10 +185,11 @@ export function dependencyForm(definition?: DependencyDefinition): DependencyFor
       kind: new FormControl<DependencyKind>(definition?.kind ?? 'LIBRARY', { nonNullable: true }),
       mavenScope: new FormControl<MavenScope | null>(definition ? definition.mavenScope : 'COMPILE'),
       gradleScope: new FormControl<GradleScope | null>(definition ? definition.gradleScope : 'IMPLEMENTATION'),
+      gradlePluginId: new FormControl(definition?.gradlePluginId ?? '', { nonNullable: true }),
       includedByDefault: new FormControl(definition?.includedByDefault ?? true, { nonNullable: true }),
       reactive: new FormControl(definition?.reactive ?? false, { nonNullable: true }),
     },
-    { validators: [libraryScopes, reactiveNotByDefault] },
+    { validators: [libraryScopes, reactiveNotByDefault, gradlePluginIdFormat] },
   );
 }
 
@@ -129,17 +203,20 @@ export function dependencyForm(definition?: DependencyDefinition): DependencyFor
  */
 export function groupForm(category: DependencyCategory, definition?: GroupDefinition): GroupForm {
   const dependencies = definition ? definition.dependencies.map((d) => dependencyForm(d)) : [dependencyForm()];
-  return new FormGroup({
-    id: new FormControl(definition?.id ?? '', {
-      nonNullable: true,
-      validators: [notBlank, (control) => (SLUG_PATTERN.test(control.value) ? null : { pattern: true })],
-    }),
-    name: new FormControl(definition?.name ?? '', { nonNullable: true, validators: notBlank }),
-    category: new FormControl<DependencyCategory>(definition?.category ?? category, { nonNullable: true }),
-    selectedByDefault: new FormControl(definition?.selectedByDefault ?? false, { nonNullable: true }),
-    requiresDatabase: new FormControl(definition?.requiresDatabase ?? false, { nonNullable: true }),
-    dependencies: new FormArray(dependencies, { validators: atLeastOne }),
-  });
+  return new FormGroup(
+    {
+      id: new FormControl(definition?.id ?? '', {
+        nonNullable: true,
+        validators: [notBlank, (control) => (SLUG_PATTERN.test(control.value) ? null : { pattern: true })],
+      }),
+      name: new FormControl(definition?.name ?? '', { nonNullable: true, validators: notBlank }),
+      category: new FormControl<DependencyCategory>(definition?.category ?? category, { nonNullable: true }),
+      selectedByDefault: new FormControl(definition?.selectedByDefault ?? false, { nonNullable: true }),
+      requiresDatabase: new FormControl(definition?.requiresDatabase ?? false, { nonNullable: true }),
+      dependencies: new FormArray(dependencies, { validators: atLeastOne }),
+    },
+    { validators: [gradlePluginIds, testScopes] },
+  );
 }
 
 /**
@@ -172,13 +249,16 @@ export function coordinatesOf(row: DependencyForm): ArtifactCoordinates | null {
 }
 
 /**
- * Convierte una fila del formulario en la dependencia que espera la API.
+ * Convierte una fila del formulario en la dependencia que espera la API. El
+ * id de plugin de Gradle solo se envía en los plugins que lo tienen; en las
+ * demás filas se omite y el backend lo recibe como `null`.
  * @param value valor completo de la fila
  * @returns dependencia limpia
  */
 export function toDependencyDefinition(value: DependencyFormValue): DependencyDefinition {
   const library = value.kind === 'LIBRARY';
   const version = value.version?.trim() ?? '';
+  const pluginId = value.kind === 'PLUGIN' ? value.gradlePluginId.trim() : '';
   return {
     name: value.name.trim(),
     groupId: value.groupId.trim(),
@@ -187,6 +267,7 @@ export function toDependencyDefinition(value: DependencyFormValue): DependencyDe
     kind: value.kind,
     mavenScope: library ? value.mavenScope : null,
     gradleScope: library ? value.gradleScope : null,
+    ...(pluginId === '' ? {} : { gradlePluginId: pluginId }),
     includedByDefault: value.includedByDefault,
     reactive: value.reactive,
   };

@@ -17,7 +17,7 @@ describe('SecurityApi', () => {
   const base: SecurityBaseDefinition = { dependencies: [starter] };
   const cors: SecurityMechanismDefinition = {
     id: 'cors', name: 'CORS', description: '', role: 'ADD_ON', reactiveSupported: true, requiresIssuer: false,
-    managesUsers: false, conflictsWith: [], dependencies: [],
+    managesUsers: false, soapSupported: false, conflictsWith: [], dependencies: [],
   };
   const auth0: IdentityProviderDefinition = {
     id: 'auth0', name: 'Auth0', description: '', hosting: 'CLOUD', issuerUriTemplate: 'https://{domain}/',

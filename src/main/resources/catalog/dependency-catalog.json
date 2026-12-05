@@ -1,5 +1,5 @@
 {
-  "schemaVersion" : 2,
+  "schemaVersion" : 4,
   "groups" : [ {
     "id" : "maven",
     "name" : "Maven",
@@ -42,6 +42,39 @@
     "name" : "Gradle",
     "category" : "GRADLE",
     "dependencies" : [ {
+      "name" : "Gradle",
+      "groupId" : "org.gradle",
+      "artifactId" : "gradle",
+      "version" : null,
+      "kind" : "BUILD_TOOL",
+      "mavenScope" : null,
+      "gradleScope" : null,
+      "gradlePluginId" : null,
+      "includedByDefault" : true,
+      "reactive" : false
+    }, {
+      "name" : "Spring Boot Gradle Plugin",
+      "groupId" : "org.springframework.boot",
+      "artifactId" : "spring-boot-gradle-plugin",
+      "version" : null,
+      "kind" : "PLUGIN",
+      "mavenScope" : null,
+      "gradleScope" : null,
+      "gradlePluginId" : "org.springframework.boot",
+      "includedByDefault" : true,
+      "reactive" : false
+    }, {
+      "name" : "Dependency Management Plugin",
+      "groupId" : "io.spring.gradle",
+      "artifactId" : "dependency-management-plugin",
+      "version" : null,
+      "kind" : "PLUGIN",
+      "mavenScope" : null,
+      "gradleScope" : null,
+      "gradlePluginId" : "io.spring.dependency-management",
+      "includedByDefault" : true,
+      "reactive" : false
+    }, {
       "name" : "JUnit Platform Launcher",
       "groupId" : "org.junit.platform",
       "artifactId" : "junit-platform-launcher",
@@ -49,6 +82,7 @@
       "kind" : "LIBRARY",
       "mavenScope" : "TEST",
       "gradleScope" : "TEST_RUNTIME_ONLY",
+      "gradlePluginId" : null,
       "includedByDefault" : true,
       "reactive" : false
     } ],
@@ -137,6 +171,53 @@
       "reactive" : true
     } ],
     "selectedByDefault" : true,
+    "requiresDatabase" : false
+  }, {
+    "id" : "spring-web-services",
+    "name" : "Spring Web Services",
+    "category" : "SPRING",
+    "dependencies" : [ {
+      "name" : "Spring Web Services",
+      "groupId" : "org.springframework.boot",
+      "artifactId" : "spring-boot-starter-webservices",
+      "version" : null,
+      "kind" : "LIBRARY",
+      "mavenScope" : "COMPILE",
+      "gradleScope" : "IMPLEMENTATION",
+      "includedByDefault" : true,
+      "reactive" : false
+    }, {
+      "name" : "WSDL4J",
+      "groupId" : "wsdl4j",
+      "artifactId" : "wsdl4j",
+      "version" : null,
+      "kind" : "LIBRARY",
+      "mavenScope" : "COMPILE",
+      "gradleScope" : "IMPLEMENTATION",
+      "includedByDefault" : true,
+      "reactive" : false
+    }, {
+      "name" : "JAXB Runtime",
+      "groupId" : "org.glassfish.jaxb",
+      "artifactId" : "jaxb-runtime",
+      "version" : null,
+      "kind" : "LIBRARY",
+      "mavenScope" : "COMPILE",
+      "gradleScope" : "IMPLEMENTATION",
+      "includedByDefault" : true,
+      "reactive" : false
+    }, {
+      "name" : "Spring Web Services Test",
+      "groupId" : "org.springframework.boot",
+      "artifactId" : "spring-boot-starter-webservices-test",
+      "version" : null,
+      "kind" : "LIBRARY",
+      "mavenScope" : "TEST",
+      "gradleScope" : "TEST_IMPLEMENTATION",
+      "includedByDefault" : true,
+      "reactive" : false
+    } ],
+    "selectedByDefault" : false,
     "requiresDatabase" : false
   }, {
     "id" : "spring-configuration-processor",
@@ -352,9 +433,36 @@
     "selectedByDefault" : false,
     "requiresDatabase" : false
   }, {
+    "id" : "springdoc-openapi",
+    "name" : "SpringDoc OpenAPI",
+    "category" : "OTHER",
+    "dependencies" : [ {
+      "name" : "Swagger UI",
+      "groupId" : "org.springdoc",
+      "artifactId" : "springdoc-openapi-starter-webmvc-ui",
+      "version" : null,
+      "kind" : "LIBRARY",
+      "mavenScope" : "COMPILE",
+      "gradleScope" : "IMPLEMENTATION",
+      "includedByDefault" : true,
+      "reactive" : false
+    }, {
+      "name" : "Swagger UI Reactive",
+      "groupId" : "org.springdoc",
+      "artifactId" : "springdoc-openapi-starter-webflux-ui",
+      "version" : null,
+      "kind" : "LIBRARY",
+      "mavenScope" : "COMPILE",
+      "gradleScope" : "IMPLEMENTATION",
+      "includedByDefault" : false,
+      "reactive" : true
+    } ],
+    "selectedByDefault" : false,
+    "requiresDatabase" : false
+  }, {
     "id" : "mockito",
     "name" : "Mockito",
-    "category" : "OTHER",
+    "category" : "TEST",
     "dependencies" : [ {
       "name" : "Mockito",
       "groupId" : "org.mockito",
@@ -371,7 +479,7 @@
   }, {
     "id" : "testcontainers",
     "name" : "Testcontainers",
-    "category" : "OTHER",
+    "category" : "TEST",
     "dependencies" : [ {
       "name" : "Spring Boot Testcontainers",
       "groupId" : "org.springframework.boot",
@@ -396,29 +504,38 @@
     "selectedByDefault" : false,
     "requiresDatabase" : true
   }, {
-    "id" : "springdoc-openapi",
-    "name" : "SpringDoc OpenAPI",
-    "category" : "OTHER",
+    "id" : "junit-platform-suite",
+    "name" : "JUnit Platform Suite",
+    "category" : "TEST",
     "dependencies" : [ {
-      "name" : "Swagger UI",
-      "groupId" : "org.springdoc",
-      "artifactId" : "springdoc-openapi-starter-webmvc-ui",
+      "name" : "JUnit Platform Suite",
+      "groupId" : "org.junit.platform",
+      "artifactId" : "junit-platform-suite",
       "version" : null,
       "kind" : "LIBRARY",
-      "mavenScope" : "COMPILE",
-      "gradleScope" : "IMPLEMENTATION",
+      "mavenScope" : "TEST",
+      "gradleScope" : "TEST_IMPLEMENTATION",
+      "gradlePluginId" : null,
       "includedByDefault" : true,
       "reactive" : false
-    }, {
-      "name" : "Swagger UI Reactive",
-      "groupId" : "org.springdoc",
-      "artifactId" : "springdoc-openapi-starter-webflux-ui",
+    } ],
+    "selectedByDefault" : false,
+    "requiresDatabase" : false
+  }, {
+    "id" : "jacoco",
+    "name" : "JaCoCo",
+    "category" : "TEST",
+    "dependencies" : [ {
+      "name" : "JaCoCo",
+      "groupId" : "org.jacoco",
+      "artifactId" : "jacoco-maven-plugin",
       "version" : null,
-      "kind" : "LIBRARY",
-      "mavenScope" : "COMPILE",
-      "gradleScope" : "IMPLEMENTATION",
-      "includedByDefault" : false,
-      "reactive" : true
+      "kind" : "PLUGIN",
+      "mavenScope" : null,
+      "gradleScope" : null,
+      "gradlePluginId" : "jacoco",
+      "includedByDefault" : true,
+      "reactive" : false
     } ],
     "selectedByDefault" : false,
     "requiresDatabase" : false

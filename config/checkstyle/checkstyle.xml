@@ -36,8 +36,12 @@
         </module>
         <module name="JavadocType"/>
 
-        <!-- Estilo: primera frase termina en punto, sin etiquetas vacías -->
-        <module name="JavadocStyle"/>
+        <!--
+          Estilo: el Javadoc tiene una primera frase y termina en punto, y
+          ninguna etiqueta queda vacía. SummaryJavadoc reemplaza a JavadocStyle,
+          que se eliminó en Checkstyle 13.9.0.
+        -->
+        <module name="SummaryJavadoc"/>
         <module name="NonEmptyAtclauseDescription"/>
     </module>
 </module>

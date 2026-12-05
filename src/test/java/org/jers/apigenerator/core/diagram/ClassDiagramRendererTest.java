@@ -1,10 +1,15 @@
 package org.jers.apigenerator.core.diagram;
 
+import org.jers.apigenerator.core.model.Attribute;
+import org.jers.apigenerator.core.model.AttributeType;
 import org.jers.apigenerator.core.model.Cardinality;
 import org.jers.apigenerator.core.model.DomainModel;
 import org.jers.apigenerator.core.model.Entity;
+import org.jers.apigenerator.core.model.EnumValue;
+import org.jers.apigenerator.core.model.ModelEnum;
 import org.jers.apigenerator.core.model.Relation;
 import org.jers.apigenerator.core.model.ScalarType;
+import org.jers.apigenerator.core.model.Superclass;
 import org.jers.apigenerator.testsupport.TestModels;
 import org.junit.jupiter.api.Test;
 
@@ -15,6 +20,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ClassDiagramRendererTest {
 
 	private static final ClassDiagramRenderer RENDERER = new ClassDiagramRenderer();
+
+	/** Enum «EstadoPedido» con dos valores. */
+	private static final ModelEnum STATUS = new ModelEnum("n-estado", "EstadoPedido", List.of(
+			new EnumValue("v-1", "PENDIENTE", "Pendiente de pago"),
+			new EnumValue("v-2", "PAGADO", null)));
 
 	private static String render(final DomainModel model) {
 		return RENDERER.render(model).source();
@@ -31,8 +41,21 @@ class ClassDiagramRendererTest {
 		return new Relation(id, name, target, cardinality, required, inverse, null, null);
 	}
 
+	private static Attribute enumAttribute(final String id, final String name, final String enumId) {
+		return new Attribute(id, name, null, new AttributeType(null, enumId), false, false, null);
+	}
+
 	private static DomainModel model(final Entity... entities) {
 		return new DomainModel(null, null, List.of(entities));
+	}
+
+	/** Pedido con dos atributos del mismo enum y uno de un enum que no existe. */
+	private static DomainModel withEnums(final ModelEnum... enums) {
+		Entity order = new Entity("e-pedido", "Pedido", null, null, null, List.of(
+				enumAttribute("a-1", "estado", "n-estado"),
+				enumAttribute("a-2", "estadoAnterior", "n-estado"),
+				enumAttribute("a-3", "prioridad", "n-nada")), List.of());
+		return new DomainModel(null, null, List.of(), List.of(order), List.of(enums));
 	}
 
 	@Test
@@ -87,6 +110,50 @@ class ClassDiagramRendererTest {
 	}
 
 	@Test
+	void anEnumIsAnEnumerationWithItsValues() {
+		assertThat(render(withEnums(STATUS)))
+				.contains("    class EstadoPedido {\n",
+						"        <<enumeration>>\n",
+						"        PENDIENTE\n",
+						"        PAGADO\n")
+				.doesNotContain("Pendiente de pago");
+	}
+
+	@Test
+	void anEnumAttributeHasTheEnumAsTypeAndItsClassDependsOnItOnce() {
+		String diagram = render(withEnums(STATUS));
+
+		assertThat(diagram)
+				.contains("        -estado : EstadoPedido\n",
+						"        -estadoAnterior : EstadoPedido\n",
+						"        -prioridad : Enum\n",
+						"    Pedido ..> EstadoPedido\n");
+		assertThat(diagram.split("Pedido \\.\\.> EstadoPedido", -1)).hasSize(2);
+	}
+
+	@Test
+	void aSuperclassThatUsesAnEnumAlsoDependsOnIt() {
+		Superclass document = new Superclass("s-doc", "Documento", null,
+				List.of(enumAttribute("a-1", "estado", "n-estado")));
+		Entity invoice = new Entity("e-factura", "Factura", null, null, null, "s-doc",
+				List.of(TestModels.attribute("a-2", "numero", ScalarType.STRING, true)), List.of());
+
+		assertThat(render(new DomainModel(null, null, List.of(document), List.of(invoice), List.of(STATUS))))
+				.contains("    Documento ..> EstadoPedido\n")
+				.doesNotContain("Factura ..> EstadoPedido");
+	}
+
+	@Test
+	void anUnnamedEnumIsLeftOutAndItsAttributesShowEnum() {
+		ModelEnum unnamed = new ModelEnum("n-estado", "", List.of(new EnumValue("v-1", "PENDIENTE", null)));
+
+		Diagram diagram = RENDERER.render(withEnums(unnamed));
+
+		assertThat(diagram.source()).contains("        -estado : Enum\n").doesNotContain("<<enumeration>>", "..>");
+		assertThat(diagram.nodes()).extracting(DiagramNode::elementId).containsExactly("e-pedido");
+	}
+
+	@Test
 	void brokenPartsAreLeftOut() {
 		Entity unnamed = new Entity("e-x", "", null, null, null, List.of(), List.of());
 		Entity order = entity("e-pedido", "Pedido",
@@ -102,5 +169,7 @@ class ClassDiagramRendererTest {
 	void everyClassIsLinkedToItsElement() {
 		assertThat(RENDERER.render(TestModels.inheritance()).nodes())
 				.contains(new DiagramNode("Auditable", "s-auditable"), new DiagramNode("Factura", "e-factura"));
+		assertThat(RENDERER.render(withEnums(STATUS)).nodes())
+				.contains(new DiagramNode("EstadoPedido", "n-estado"));
 	}
 }

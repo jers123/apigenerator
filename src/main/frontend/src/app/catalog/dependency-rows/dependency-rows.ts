@@ -7,10 +7,10 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { debounceTime, map, startWith, switchMap } from 'rxjs';
-import { DependencyKind, GradleScope, MavenScope } from '../catalog.models';
-import { coordinatesOf, dependencyForm, DependencyForm } from '../group-editor/group-form';
-import { ArtifactCoordinates, ArtifactVersions, coordinatesKey, sameArtifacts } from '../../version/version.models';
 import { VersionApi } from '../../version/version-api';
+import { ArtifactCoordinates, ArtifactVersions, coordinatesKey, sameArtifacts } from '../../version/version.models';
+import { DependencyKind, GradleScope, MavenScope } from '../catalog.models';
+import { coordinatesOf, dependencyForm, DependencyForm, missingGradlePluginId } from '../group-editor/group-form';
 
 /** Pausa tras la última tecla antes de consultar versiones, en milisegundos. */
 const LOOKUP_DELAY_MS = 400;
@@ -33,7 +33,7 @@ function artifactsOf(rows: FormArray<DependencyForm>): readonly ArtifactCoordina
 
 /**
  * Editor de una lista de dependencias: coordenadas, versión con las
- * publicadas en Maven Central, tipo, ámbitos y marcas.
+ * publicadas en Maven Central, tipo, ámbitos, id de plugin de Gradle y marcas.
  *
  * No guarda nada: edita las filas que recibe. Lo usan los grupos del
  * catálogo, las dependencias base de seguridad y los métodos de seguridad;
@@ -52,6 +52,9 @@ export class DependencyRows {
 
   /** Si se puede quitar la última fila; si no, siempre queda al menos una. */
   readonly allowEmpty = input(false);
+
+  /** Si los plugins deben tener id de Gradle, como en un grupo de Gradle. */
+  readonly pluginIdRequired = input(false);
 
   /** Cliente de la API de versiones. */
   private readonly versionApi = inject(VersionApi);
@@ -115,6 +118,24 @@ export class DependencyRows {
    */
   protected isLibrary(row: DependencyForm): boolean {
     return row.controls.kind.value === 'LIBRARY';
+  }
+
+  /**
+   * Indica si una fila es un plugin, que es el único que lleva id de Gradle.
+   * @param row fila de dependencia
+   * @returns `true` si su tipo es `PLUGIN`
+   */
+  protected isPlugin(row: DependencyForm): boolean {
+    return row.controls.kind.value === 'PLUGIN';
+  }
+
+  /**
+   * Indica si hay que avisar que falta el id de Gradle de una fila.
+   * @param row fila de dependencia
+   * @returns `true` si se exige el id y la fila es un plugin sin él
+   */
+  protected pluginIdMissing(row: DependencyForm): boolean {
+    return this.pluginIdRequired() && missingGradlePluginId(row);
   }
 
   /**

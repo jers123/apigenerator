@@ -13,6 +13,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class DependencyGroupTest {
 
+    private static Dependency plugin(final String name, final String pluginId) {
+        return new Dependency(name, "org.example", "plugin", null, DependencyKind.PLUGIN, null, null, pluginId,
+                true, false);
+    }
+
+    private static Dependency scoped(final String name, final MavenScope mavenScope, final GradleScope gradleScope) {
+        return new Dependency(name, "org.example", name.toLowerCase(), null, DependencyKind.LIBRARY,
+                mavenScope, gradleScope, true, false);
+    }
+
     @Test
     void emptyGroupIsRejected() {
         assertThatIllegalArgumentException()
@@ -56,5 +66,73 @@ class DependencyGroupTest {
                 List.of(jpa, r2dbc), false);
 
         assertThat(group.defaultDependencies()).containsExactly(jpa);
+    }
+
+    // ── Plugins de Gradle ────────────────────────────────────────────
+
+    @Test
+    void aGradleGroupAcceptsPluginsWithTheirId() {
+        DependencyGroup group = new DependencyGroup("gradle", "Gradle", DependencyCategory.GRADLE,
+                List.of(plugin("Boot", "org.springframework.boot"), CatalogFixtures.library("Launcher")), false);
+
+        assertThat(group.dependencies()).extracting(Dependency::gradlePluginId)
+                .containsExactly("org.springframework.boot", null);
+    }
+
+    @Test
+    void aGradleGroupRejectsAPluginWithoutId() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> new DependencyGroup("gradle", "Gradle", DependencyCategory.GRADLE,
+                        List.of(plugin("Boot", "org.springframework.boot"), plugin("Management", null)), false))
+                .withMessageContaining("Management")
+                .withMessageContaining("gradlePluginId");
+    }
+
+    @Test
+    void pluginsOutsideAGradleGroupDoNotNeedAnId() {
+        DependencyGroup group = new DependencyGroup("maven", "Maven", DependencyCategory.MAVEN,
+                List.of(plugin("Compiler", null)), true);
+
+        assertThat(group.dependencies().getFirst().gradlePluginId()).isNull();
+    }
+
+    // ── Grupos de pruebas ────────────────────────────────────────────
+
+    @Test
+    void aTestGroupAcceptsTestLibrariesAndPlugins() {
+        DependencyGroup group = new DependencyGroup("herramientas", "Herramientas", DependencyCategory.TEST, List.of(
+                scoped("Mockito", MavenScope.TEST, GradleScope.TEST_IMPLEMENTATION),
+                scoped("Launcher", MavenScope.TEST, GradleScope.TEST_RUNTIME_ONLY),
+                scoped("Anotaciones", MavenScope.TEST, GradleScope.TEST_COMPILE_ONLY),
+                plugin("JaCoCo", "jacoco")), false);
+
+        assertThat(group.dependencies()).hasSize(4);
+    }
+
+    @Test
+    void aTestGroupRejectsALibraryWithoutTheMavenTestScope() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> new DependencyGroup("mockito", "Mockito", DependencyCategory.TEST,
+                        List.of(scoped("Mockito", MavenScope.COMPILE, GradleScope.TEST_IMPLEMENTATION)), false))
+                .withMessageContaining("Mockito")
+                .withMessageContaining("mavenScope TEST");
+    }
+
+    @Test
+    void aTestGroupRejectsALibraryWithoutAGradleTestScope() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> new DependencyGroup("mockito", "Mockito", DependencyCategory.TEST,
+                        List.of(scoped("Mockito", MavenScope.TEST, GradleScope.IMPLEMENTATION)), false))
+                .withMessageContaining("testImplementation");
+    }
+
+    @Test
+    void otherCategoriesStillAcceptTestLibrariesNextToRegularOnes() {
+        DependencyGroup group = new DependencyGroup("spring-web", "Spring Web", DependencyCategory.SPRING, List.of(
+                scoped("WebMVC", MavenScope.COMPILE, GradleScope.IMPLEMENTATION),
+                scoped("WebMVC Test", MavenScope.TEST, GradleScope.TEST_IMPLEMENTATION)), true);
+
+        assertThat(group.dependencies()).extracting(Dependency::mavenScope)
+                .containsExactly(MavenScope.COMPILE, MavenScope.TEST);
     }
 }

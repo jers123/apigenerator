@@ -1,0 +1,66 @@
+:host {
+  display: block;
+  padding-top: 12px;
+}
+
+.name mat-form-field {
+  width: 280px;
+}
+
+.subtitle {
+  margin: 16px 0 6px;
+  font: var(--mat-sys-title-small);
+  color: var(--mat-sys-primary);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(160px, 1fr) 156px;
+  gap: 8px;
+  align-items: center;
+}
+
+.header {
+  font: var(--mat-sys-label-medium);
+  color: var(--mat-sys-on-surface-variant);
+  padding: 0 4px;
+}
+
+.value {
+  padding: 6px 4px;
+  border-radius: 8px;
+}
+
+.value + .value {
+  border-top: 1px solid var(--mat-sys-outline-variant);
+}
+
+.value.has-errors {
+  background: color-mix(in srgb, var(--mat-sys-error-container) 35%, transparent);
+}
+
+.row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.row-actions button {
+  min-width: 0;
+}
+
+.hint {
+  margin: 4px 0 0;
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.issue {
+  margin: 4px 0 0;
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-error);
+}
+
+.issue.warning {
+  color: var(--mat-sys-tertiary);
+}

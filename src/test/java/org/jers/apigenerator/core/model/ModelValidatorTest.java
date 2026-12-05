@@ -70,6 +70,28 @@ class ModelValidatorTest {
 				superclasses, List.of(entities));
 	}
 
+	private static EnumValue value(final String id, final String name) {
+		return new EnumValue(id, name, null);
+	}
+
+	/** Enum «EstadoPedido» con id {@code n-estado} y los valores dados. */
+	private static ModelEnum status(final EnumValue... values) {
+		return new ModelEnum("n-estado", "EstadoPedido", List.of(values));
+	}
+
+	private static Attribute enumAttribute(final String id, final String name, final String enumId) {
+		return new Attribute(id, name, null, new AttributeType(null, enumId), false, false, null);
+	}
+
+	/** Pedido con un atributo «estado» que usa el enum {@code n-estado}. */
+	private static Entity orderWithStatus() {
+		return entity("e-pedido", "Pedido", List.of(enumAttribute("a-estado", "estado", "n-estado")));
+	}
+
+	private static DomainModel withEnums(final List<ModelEnum> enums, final Entity... entities) {
+		return new DomainModel(null, null, List.of(), List.of(entities), enums);
+	}
+
 	private static ModelValidation validate(final DomainModel model) {
 		return VALIDATOR.validate(model);
 	}
@@ -165,7 +187,7 @@ class ModelValidatorTest {
 	void entityNamesArePascalCaseAndRequired() {
 		assertError(model(withName("e-1", "cliente")), "e-1", "PascalCase");
 		assertError(model(withName("e-1", "Detalle Pedido")), "e-1", "PascalCase");
-		assertError(model(withName("e-1", "")), "e-1", "obligatorio");
+		assertError(model(withName("e-1", "")), "e-1", "El nombre de la entidad es obligatorio");
 	}
 
 	@Test
@@ -237,14 +259,6 @@ class ModelValidatorTest {
 				"a-1", "palabra reservada de Java");
 		assertError(model(entity("e-1", "Cliente", List.of(attribute("a-1", "id", ScalarType.LONG)))),
 				"a-1", "lo agrega el modelo");
-	}
-
-	@Test
-	void enumsAreNotAvailableYet() {
-		Attribute status = new Attribute("a-1", "estado", null, new AttributeType(null, "en-estado"), false, false,
-				null);
-
-		assertError(model(entity("e-1", "Pedido", List.of(status))), "a-1", "enums");
 	}
 
 	@Test
@@ -407,7 +421,7 @@ class ModelValidatorTest {
 		assertError(tree(IdPlacement.ENTITY, null, List.of(superclass("s-1", "auditable", null)), client),
 				"s-1", "PascalCase");
 		assertError(tree(IdPlacement.ENTITY, null, List.of(superclass("s-1", "", null)), client),
-				"s-1", "obligatorio");
+				"s-1", "El nombre de la superclase es obligatorio");
 		assertError(tree(IdPlacement.ENTITY, null, List.of(superclass("s-1", "Object", null)), client),
 				"s-1", "choca");
 	}
@@ -479,5 +493,119 @@ class ModelValidatorTest {
 
 		assertWarning(model, "s-1", "Ninguna entidad hereda de ella");
 		assertThat(validate(model).hasErrors()).isFalse();
+	}
+
+	// ── Enums ────────────────────────────────────────────────────────
+
+	@Test
+	void anAttributeCanUseAnEnumOfTheModel() {
+		DomainModel model = withEnums(List.of(status(value("v-1", "PENDIENTE"), value("v-2", "PAGADO_TOTAL"))),
+				orderWithStatus());
+
+		assertThat(validate(model).issues()).isEmpty();
+	}
+
+	@Test
+	void anEnumAttributeCanBeInASuperclass() {
+		DomainModel model = new DomainModel(null, null,
+				List.of(superclass("s-1", "Documento", null, enumAttribute("a-estado", "estado", "n-estado"))),
+				List.of(child("e-1", "Factura", "s-1", attribute("a-2", "numero", ScalarType.STRING))),
+				List.of(status(value("v-1", "PENDIENTE"))));
+
+		assertThat(validate(model).issues()).isEmpty();
+	}
+
+	@Test
+	void anAttributeMustUseAnEnumThatExists() {
+		assertError(withEnums(List.of(), orderWithStatus()), "a-estado", "El enum elegido no existe");
+	}
+
+	@Test
+	void anEnumAttributeAcceptsNoConstraints() {
+		Attribute constrainedStatus = new Attribute("a-estado", "estado", null, new AttributeType(null, "n-estado"),
+				true, true, length(1, 10));
+		DomainModel model = withEnums(List.of(status(value("v-1", "PENDIENTE"))),
+				entity("e-pedido", "Pedido", List.of(constrainedStatus)));
+
+		assertError(model, "a-estado", "Un enum no admite restricciones");
+	}
+
+	@Test
+	void anEnumAttributeStillNeedsAValidName() {
+		DomainModel model = withEnums(List.of(status(value("v-1", "PENDIENTE"))),
+				entity("e-pedido", "Pedido", List.of(enumAttribute("a-estado", "Estado", "n-estado"))));
+
+		assertError(model, "a-estado", "camelCase");
+	}
+
+	@Test
+	void enumNamesFollowTheClassRules() {
+		Entity order = orderWithStatus();
+
+		assertError(withEnums(List.of(new ModelEnum("n-estado", "estadoPedido", List.of(value("v-1", "A")))), order),
+				"n-estado", "PascalCase");
+		assertError(withEnums(List.of(new ModelEnum("n-estado", "", List.of(value("v-1", "A")))), order),
+				"n-estado", "El nombre del enum es obligatorio");
+		assertError(withEnums(List.of(new ModelEnum("n-estado", "Optional", List.of(value("v-1", "A")))), order),
+				"n-estado", "choca");
+	}
+
+	@Test
+	void anEnumCannotShareTheNameOfAnEntityOrSuperclass() {
+		DomainModel model = withEnums(List.of(new ModelEnum("n-estado", "Pedido", List.of(value("v-1", "A")))),
+				orderWithStatus());
+
+		assertError(model, "n-estado", "igual que Pedido");
+	}
+
+	@Test
+	void anEnumNeedsAtLeastOneValue() {
+		assertError(withEnums(List.of(status()), orderWithStatus()), "n-estado", "al menos un valor");
+	}
+
+	@Test
+	void enumValuesAreConstantsThatDoNotRepeat() {
+		DomainModel model = withEnums(List.of(status(
+				value("v-1", "PENDIENTE"),
+				value("v-2", "pagado"),
+				value("v-3", ""),
+				value("v-4", "PENDIENTE"),
+				value("v-5", "CON ESPACIO"),
+				value("v-6", "DOBLE__GUION"))), orderWithStatus());
+
+		assertError(model, "v-2", "mayúsculas");
+		assertError(model, "v-3", "El valor es obligatorio");
+		assertError(model, "v-4", "«PENDIENTE» se repite en EstadoPedido");
+		assertError(model, "v-5", "mayúsculas");
+		assertError(model, "v-6", "mayúsculas");
+		assertThat(validate(model).errors()).noneMatch(issue -> "v-1".equals(issue.elementId()));
+	}
+
+	@Test
+	void theLocationOfAValueNamesItsEnum() {
+		DomainModel model = withEnums(List.of(status(value("v-1", "pendiente"))), orderWithStatus());
+
+		assertThat(validate(model).errors()).anySatisfy(issue -> {
+			assertThat(issue.elementId()).isEqualTo("v-1");
+			assertThat(issue.location()).isEqualTo("EstadoPedido › pendiente");
+		});
+	}
+
+	@Test
+	void anEnumThatNoAttributeUsesOnlyWarns() {
+		DomainModel model = withEnums(List.of(status(value("v-1", "PENDIENTE"))), withName("e-1", "Cliente"));
+
+		assertWarning(model, "n-estado", "Ningún atributo lo usa");
+		assertThat(validate(model).hasErrors()).isFalse();
+	}
+
+	@Test
+	void internalIdsOfEnumsAndValuesCannotRepeat() {
+		DomainModel model = withEnums(List.of(status(value("v-1", "PENDIENTE"), value("v-1", "PAGADO"))),
+				orderWithStatus());
+
+		assertError(model, "v-1", "se repite: cada elemento necesita el suyo");
+		assertError(withEnums(List.of(new ModelEnum("e-pedido", "Estado", List.of(value("v-1", "A")))),
+				orderWithStatus()), "e-pedido", "se repite: cada elemento necesita el suyo");
 	}
 }

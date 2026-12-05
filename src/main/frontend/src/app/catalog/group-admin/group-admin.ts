@@ -2,12 +2,12 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { rxResource } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
-
-import { CatalogApi } from '../catalog-api';
-import { groupForm, GroupForm, STANDALONE_CATEGORIES, toGroupDefinition } from '../group-editor/group-form';
-import { DependencyGroup } from '../catalog.models';
 import { problemMessage } from '../../shared/problem-detail';
+import { RevealOn } from '../../shared/reveal-on';
+import { CatalogApi } from '../catalog-api';
+import { DependencyGroup } from '../catalog.models';
 import { GroupEditor } from '../group-editor/group-editor';
+import { groupForm, GroupForm, STANDALONE_CATEGORIES, toGroupDefinition } from '../group-editor/group-form';
 
 /** Se está creando un grupo nuevo. */
 interface CreatingGroup {
@@ -28,12 +28,14 @@ type Editing = CreatingGroup | EditingGroup;
 
 /**
  * Pantalla para administrar los grupos del catálogo que no son de base de
- * datos; los de base de datos se editan con su motor.
+ * datos; los de base de datos se editan con su motor. La lista tiene su
+ * propio scroll y queda fija mientras se desplaza el detalle.
  */
 @Component({
-  imports: [MatButtonModule, MatProgressBarModule, GroupEditor],
+  imports: [MatButtonModule, MatProgressBarModule, GroupEditor, RevealOn],
   selector: 'app-group-admin',
-  styleUrl: './group-admin.css',
+  styleUrl: '../../shared/admin-layout.css',
+  //styleUrl: './group-admin.css',
   templateUrl: './group-admin.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

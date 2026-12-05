@@ -10,7 +10,14 @@
 
 <p class="info" role="note" data-testid="security-info">
   Por defecto la API es pública y no hay inicio de sesión. Se muestran todas las opciones: las que no se pueden
-  combinar con lo elegido, o que no funcionan en reactivo, aparecen deshabilitadas con el motivo.
+  combinar con lo elegido, que no funcionan en reactivo o que solo sirven a la API REST cuando el proyecto solo tiene
+  SOAP, aparecen deshabilitadas con el motivo.
+</p>
+
+<p class="docs" data-testid="security-docs">
+  Documentación:
+  <a [href]="docUrl" target="_blank" rel="noopener" data-testid="security-doc">Guía de seguridad</a> ·
+  <a [href]="generatorUrl" target="_blank" rel="noopener" data-testid="security-generator-doc">Qué genera el generador</a>
 </p>
 
 @if (notice(); as message) {
@@ -21,19 +28,30 @@
   <h3 class="title">Autenticación de la API</h3>
   <mat-radio-group class="options" [value]="apiId() ?? ''" (change)="chooseApi($event.value)"
     aria-label="Autenticación de la API">
-    <mat-radio-button value="" data-testid="api-none">
-      <span class="option-label">Ninguna</span>
-      <span class="option-description">La API es pública.</span>
-    </mat-radio-button>
+    <div class="option-row">
+      <mat-radio-button value="" data-testid="api-none">
+        <span class="option-label">Ninguna</span>
+        <span class="option-description">La API es pública.</span>
+      </mat-radio-button>
+    </div>
     @for (mechanism of apiOptions(); track mechanism.id) {
-    <mat-radio-button [value]="mechanism.id" [disabled]="reasonFor(mechanism) !== null"
-      [attr.data-testid]="'api-' + mechanism.id">
-      <span class="option-label">{{ mechanism.name }}</span>
-      <span class="option-description">{{ mechanism.description }}</span>
-      @if (reasonFor(mechanism); as reason) {
-      <span class="reason">{{ reason }}</span>
+    <div class="option-row">
+      <mat-radio-button [value]="mechanism.id" [disabled]="reasonFor(mechanism) !== null"
+        [attr.data-testid]="'api-' + mechanism.id">
+        <span class="option-label">{{ mechanism.name }}</span>
+        <span class="option-description">{{ mechanism.description }}</span>
+        @if (restOnlyNote(mechanism)) {
+        <span class="option-description" [attr.data-testid]="'rest-only-' + mechanism.id">Solo para la API REST.</span>
+        }
+        @if (reasonFor(mechanism); as reason) {
+        <span class="reason">{{ reason }}</span>
+        }
+      </mat-radio-button>
+      @if (docUrlOf(mechanism); as url) {
+      <a class="help" [href]="url" target="_blank" rel="noopener" [attr.aria-label]="'Documentación de ' + mechanism.name"
+        [attr.data-testid]="'security-doc-' + mechanism.id">?</a>
       }
-    </mat-radio-button>
+    </div>
     }
   </mat-radio-group>
 </section>
@@ -42,19 +60,30 @@
   <h3 class="title">Inicio de sesión en navegador</h3>
   <mat-radio-group class="options" [value]="loginId() ?? ''" (change)="chooseLogin($event.value)"
     aria-label="Inicio de sesión en navegador">
-    <mat-radio-button value="" data-testid="login-none">
-      <span class="option-label">Sin inicio de sesión</span>
-      <span class="option-description">Solo API, sin páginas de login.</span>
-    </mat-radio-button>
+    <div class="option-row">
+      <mat-radio-button value="" data-testid="login-none">
+        <span class="option-label">Sin inicio de sesión</span>
+        <span class="option-description">Solo API, sin páginas de login.</span>
+      </mat-radio-button>
+    </div>
     @for (mechanism of loginOptions(); track mechanism.id) {
-    <mat-radio-button [value]="mechanism.id" [disabled]="reasonFor(mechanism) !== null"
-      [attr.data-testid]="'login-' + mechanism.id">
-      <span class="option-label">{{ mechanism.name }}</span>
-      <span class="option-description">{{ mechanism.description }}</span>
-      @if (reasonFor(mechanism); as reason) {
-      <span class="reason">{{ reason }}</span>
+    <div class="option-row">
+      <mat-radio-button [value]="mechanism.id" [disabled]="reasonFor(mechanism) !== null"
+        [attr.data-testid]="'login-' + mechanism.id">
+        <span class="option-label">{{ mechanism.name }}</span>
+        <span class="option-description">{{ mechanism.description }}</span>
+        @if (restOnlyNote(mechanism)) {
+        <span class="option-description" [attr.data-testid]="'rest-only-' + mechanism.id">Solo para la API REST.</span>
+        }
+        @if (reasonFor(mechanism); as reason) {
+        <span class="reason">{{ reason }}</span>
+        }
+      </mat-radio-button>
+      @if (docUrlOf(mechanism); as url) {
+      <a class="help" [href]="url" target="_blank" rel="noopener" [attr.aria-label]="'Documentación de ' + mechanism.name"
+        [attr.data-testid]="'security-doc-' + mechanism.id">?</a>
       }
-    </mat-radio-button>
+    </div>
     }
   </mat-radio-group>
 </section>
@@ -64,11 +93,20 @@
   <div class="options">
     @for (mechanism of addOnOptions(); track mechanism.id) {
     <div class="option" [attr.data-testid]="'addon-' + mechanism.id">
-      <mat-checkbox [checked]="isAddOnChecked(mechanism.id)" [disabled]="reasonFor(mechanism) !== null"
-        (change)="toggleAddOn(mechanism.id, $event.checked)">
-        <span class="option-label">{{ mechanism.name }}</span>
-        <span class="option-description">{{ mechanism.description }}</span>
-      </mat-checkbox>
+      <div class="option-row">
+        <mat-checkbox [checked]="isAddOnChecked(mechanism.id)" [disabled]="reasonFor(mechanism) !== null"
+          (change)="toggleAddOn(mechanism.id, $event.checked)">
+          <span class="option-label">{{ mechanism.name }}</span>
+          <span class="option-description">{{ mechanism.description }}</span>
+          @if (restOnlyNote(mechanism)) {
+          <span class="option-description" [attr.data-testid]="'rest-only-' + mechanism.id">Solo para la API REST.</span>
+          }
+        </mat-checkbox>
+        @if (docUrlOf(mechanism); as url) {
+        <a class="help" [href]="url" target="_blank" rel="noopener" [attr.aria-label]="'Documentación de ' + mechanism.name"
+          [attr.data-testid]="'security-doc-' + mechanism.id">?</a>
+        }
+      </div>
       @if (reasonFor(mechanism); as reason) {
       <span class="reason">{{ reason }}</span>
       }
@@ -79,25 +117,39 @@
 
 @if (needsIssuer()) {
 <section class="section" data-testid="issuer-section">
-  <h3 class="title">Emisor de tokens</h3>
+  <h3 class="title">
+    Emisor de tokens
+    <a class="help" [href]="issuerUrl" target="_blank" rel="noopener" aria-label="Documentación del emisor de tokens"
+      data-testid="security-doc-issuer">?</a>
+  </h3>
   <p class="hint">Lo necesitan: {{ issuerUsers() }}.</p>
 
   <mat-radio-group class="options" [value]="issuerType() ?? ''" (change)="chooseIssuer($event.value)"
     aria-label="Emisor de tokens">
-    <mat-radio-button value="OWN_SERVER" [disabled]="ownServerReason() !== null" data-testid="issuer-own">
-      <span class="option-label">Servidor de autorización propio</span>
-      <span class="option-description">
-        Se genera un segundo proyecto, <code>{{ artifactId() }}-auth-server</code>, en el puerto
-        {{ authorizationServerPort }}.
-      </span>
-      @if (ownServerReason(); as reason) {
-      <span class="reason">{{ reason }}</span>
+    <div class="option-row">
+      <mat-radio-button value="OWN_SERVER" [disabled]="ownServerReason() !== null" data-testid="issuer-own">
+        <span class="option-label">Servidor de autorización propio</span>
+        <span class="option-description">
+          Se genera un segundo proyecto, <code>{{ artifactId() }}-auth-server</code>, en el puerto
+          {{ authorizationServerPort }}.
+        </span>
+        @if (ownServerReason(); as reason) {
+        <span class="reason">{{ reason }}</span>
+        }
+      </mat-radio-button>
+      @if (ownServerUrl; as url) {
+      <a class="help" [href]="url" target="_blank" rel="noopener"
+        aria-label="Documentación del servidor de autorización propio" data-testid="security-doc-own-server">?</a>
       }
-    </mat-radio-button>
-    <mat-radio-button value="PROVIDER" data-testid="issuer-provider">
-      <span class="option-label">Proveedor externo</span>
-      <span class="option-description">Keycloak, Auth0, Okta, Entra ID, Cognito, Google, GitHub…</span>
-    </mat-radio-button>
+    </div>
+    <div class="option-row">
+      <mat-radio-button value="PROVIDER" data-testid="issuer-provider">
+        <span class="option-label">Proveedor externo</span>
+        <span class="option-description">Keycloak, Auth0, Okta, Entra ID, Cognito, Google, GitHub…</span>
+      </mat-radio-button>
+      <a class="help" [href]="providersUrl" target="_blank" rel="noopener"
+        aria-label="Documentación de los proveedores externos" data-testid="security-doc-providers">?</a>
+    </div>
   </mat-radio-group>
 
   @if (issuerType() === 'PROVIDER') {
@@ -133,6 +185,13 @@
 
   @if (selectedProvider(); as provider) {
   <p class="hint">{{ provider.description }}</p>
+  @if (provider.documentationUrl; as url) {
+  <p class="hint">
+    <a [href]="url" target="_blank" rel="noopener noreferrer" data-testid="issuer-provider-doc">
+      Documentación oficial de {{ provider.name }}
+    </a>
+  </p>
+  }
   @if (issuerPreview(); as url) {
   <p class="preview" data-testid="issuer-uri">Emisor: <code>{{ url }}</code></p>
   } @else {

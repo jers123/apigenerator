@@ -49,4 +49,16 @@ class DesignPatternTest {
                 DesignPattern.TRANSACTION_SCRIPT, DesignPattern.SERVICE_LAYER, DesignPattern.SPRING_DATA_REPOSITORY,
                 DesignPattern.DATA_MAPPER, DesignPattern.DTO);
     }
+
+    @Test
+    void valueObjectAndAggregateAreNativeWhereTheDomainModelIs() {
+        for (ArchitectureStyle style : ArchitectureStyle.values()) {
+            Compatibility domainModel = DesignPattern.DOMAIN_MODEL.compatibilityWith(style);
+            assertThat(DesignPattern.VALUE_OBJECT.compatibilityWith(style)).as("%s", style).isEqualTo(domainModel);
+            assertThat(DesignPattern.AGGREGATE.compatibilityWith(style)).as("%s", style).isEqualTo(domainModel);
+        }
+        assertThat(DesignPattern.nativeTo(ArchitectureStyle.HEXAGONAL))
+                .contains(DesignPattern.VALUE_OBJECT, DesignPattern.AGGREGATE);
+        assertThat(DesignPattern.VALUE_OBJECT.isGeneratesCode()).isFalse();
+    }
 }

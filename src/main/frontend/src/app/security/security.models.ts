@@ -36,6 +36,8 @@ export interface SecurityMechanismDefinition {
   readonly requiresIssuer: boolean;
   /** Si el proyecto debe guardar usuarios. */
   readonly managesUsers: boolean;
+  /** Si sirve para una API SOAP; los que no, solo se pueden elegir si el proyecto tiene API REST. */
+  readonly soapSupported: boolean;
   /** Ids de los métodos con los que no se puede combinar. */
   readonly conflictsWith: readonly string[];
   /** Artefactos propios que agrega además de la base, en orden; puede estar vacía. */

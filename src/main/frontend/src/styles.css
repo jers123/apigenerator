@@ -95,3 +95,15 @@ body {
   border-left: 4px solid var(--mat-sys-primary);
   color: var(--mat-sys-on-surface-variant);
 }
+
+/*
+ * Pestañas de las pantallas de administración (Seguridad). Material recorta
+ * el contenido de cada pestaña, y eso impide que la lista de la izquierda
+ * quede fija al desplazar la página. Es global porque esas clases las crea
+ * Material dentro de su propio componente.
+ */
+.admin-tabs .mat-mdc-tab-body-wrapper,
+.admin-tabs .mat-mdc-tab-body.mat-mdc-tab-body-active,
+.admin-tabs .mat-mdc-tab-body-content {
+  overflow: visible;
+}

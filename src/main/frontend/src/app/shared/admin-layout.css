@@ -10,23 +10,49 @@
   align-items: start;
 }
 
-@media (max-width: 900px) {
-  .layout {
-    grid-template-columns: 1fr;
-  }
-}
-
+/*
+ * La lista queda fija mientras se desplaza el detalle y tiene su propio
+ * scroll: mide el alto visible del contenido (100cqh, ver app.css) menos lo
+ * que la pantalla tenga encima, como las pestañas de Seguridad
+ * (--admin-list-offset).
+ */
 .list {
+  position: sticky;
+  top: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
+  max-height: calc(100cqh - var(--admin-list-offset, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 8px;
   border: 1px solid var(--mat-sys-outline-variant);
   border-radius: 8px;
   background: var(--mat-sys-surface-container);
 }
 
+/* El botón «Nuevo…» queda visible arriba mientras se desplaza la lista */
+.list > :first-child {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex: none;
+  box-shadow: 0 -8px 0 8px var(--mat-sys-surface-container);
+}
+
+@media (max-width: 900px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+
+  .list {
+    position: static;
+    max-height: none;
+  }
+}
+
 .item {
+  flex: none;
   justify-content: flex-start;
   height: auto;
   padding-block: 6px;

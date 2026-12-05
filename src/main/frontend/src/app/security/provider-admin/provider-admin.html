@@ -3,7 +3,8 @@
         <button matButton="filled" type="button" (click)="startCreate()" data-testid="new-provider">Nuevo proveedor</button>
         @for (provider of providerList(); track provider.id) {
         <button matButton type="button" class="item" [class.item--active]="isEditing(provider.id)"
-            (click)="edit(provider)" [attr.data-testid]="'edit-' + provider.id">
+            (click)="edit(provider)" [appRevealOn]="isEditing(provider.id)"
+            [attr.data-testid]="'edit-' + provider.id">
             <span class="item-text">
                 {{ provider.name }}
                 <span class="meta">{{ hostingLabels[provider.hosting] }} · {{ usesOf(provider) }}</span>
@@ -18,7 +19,7 @@
         }
 
         @if (form(); as providerForm) {
-        <h2 class="title">{{ isEdit() ? 'Editar proveedor' : 'Nuevo proveedor' }}</h2>
+        <h2 class="title" [appRevealOn]="editing()">{{ isEdit() ? 'Editar proveedor' : 'Nuevo proveedor' }}</h2>
 
         <div class="fields">
             <mat-form-field appearance="outline" subscriptSizing="dynamic">

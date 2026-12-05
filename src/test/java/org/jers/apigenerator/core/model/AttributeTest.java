@@ -88,4 +88,23 @@ class AttributeTest {
         assertThat(changed.sqlType()).isEqualTo("text");
         assertThat(changed.withSqlType(null)).isEqualTo(original);
     }
+
+    @Test
+    void withoutAccessOrFilterItIsReadWriteAndDoesNotFilter() {
+        Attribute attribute = TestModels.attribute("a-1", "nombre", ScalarType.STRING, true);
+
+        assertThat(attribute.access()).isEqualTo(AttributeAccess.READ_WRITE);
+        assertThat(attribute.filter()).isEqualTo(FilterMode.NONE);
+    }
+
+    @Test
+    void withSqlTypeKeepsTheAccessAndTheFilter() {
+        Attribute password = new Attribute("a-1", "clave", null, AttributeType.of(ScalarType.STRING), true, false,
+                null, null, AttributeAccess.WRITE_ONLY, FilterMode.CONTAINS);
+
+        Attribute changed = password.withSqlType("text");
+
+        assertThat(changed.access()).isEqualTo(AttributeAccess.WRITE_ONLY);
+        assertThat(changed.filter()).isEqualTo(FilterMode.CONTAINS);
+    }
 }

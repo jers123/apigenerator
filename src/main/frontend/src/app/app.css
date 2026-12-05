@@ -14,10 +14,15 @@
   --mat-toolbar-container-text-color: var(--mat-sys-on-primary);
 }
 
+/*
+ * Contenedor de tamaño: las pantallas pueden medir su alto visible con la
+ * unidad cqh, por ejemplo la lista de las pantallas de administración.
+ */
 .content {
   flex: 1;
   overflow: auto;
   padding: 12px 16px;
+  container-type: size;
 }
 
 .brand {

@@ -16,6 +16,8 @@ import java.util.Objects;
  *                    por ejemplo {@code text}; {@code null} usa el
  *                    predeterminado de su tipo Java. Sin base de datos se
  *                    ignora y un enum nunca tiene
+ * @param access      cómo aparece en la API; {@code null} es lectura y escritura
+ * @param filter      cómo filtra el listado; {@code null} es sin filtro
  */
 public record Attribute(
         String id,
@@ -25,10 +27,12 @@ public record Attribute(
         boolean required,
         boolean unique,
         AttributeConstraints constraints,
-        String sqlType) {
+        String sqlType,
+        AttributeAccess access,
+        FilterMode filter) {
 
     /**
-     * Normaliza los textos y completa las restricciones vacías.
+     * Normaliza los textos y completa los valores por defecto.
      *
      * @throws org.jers.apigenerator.core.common.DomainValidationException si falta el id interno
      * @throws NullPointerException si falta el tipo
@@ -40,10 +44,31 @@ public record Attribute(
         Objects.requireNonNull(type, "type es obligatorio");
         constraints = constraints == null ? AttributeConstraints.none() : constraints;
         sqlType = type.usesEnum() ? null : ModelText.optional(sqlType);
+        access = access == null ? AttributeAccess.READ_WRITE : access;
+        filter = filter == null ? FilterMode.NONE : filter;
     }
 
     /**
-     * Crea un atributo con el tipo SQL predeterminado de su tipo Java.
+     * Crea un atributo de lectura y escritura, sin filtro.
+     *
+     * @param id          id interno
+     * @param name        nombre en camelCase
+     * @param columnName  columna escrita, o {@code null}
+     * @param type        tipo del atributo
+     * @param required    si es obligatorio
+     * @param unique      si su valor no se puede repetir
+     * @param constraints restricciones, o {@code null}
+     * @param sqlType     plantilla del tipo SQL, o {@code null}
+     */
+    public Attribute(final String id, final String name, final String columnName, final AttributeType type,
+                     final boolean required, final boolean unique, final AttributeConstraints constraints,
+                     final String sqlType) {
+        this(id, name, columnName, type, required, unique, constraints, sqlType, null, null);
+    }
+
+    /**
+     * Crea un atributo con el tipo SQL predeterminado de su tipo Java, de
+     * lectura y escritura y sin filtro.
      *
      * @param id          id interno
      * @param name        nombre en camelCase
@@ -55,7 +80,7 @@ public record Attribute(
      */
     public Attribute(final String id, final String name, final String columnName, final AttributeType type,
                      final boolean required, final boolean unique, final AttributeConstraints constraints) {
-        this(id, name, columnName, type, required, unique, constraints, null);
+        this(id, name, columnName, type, required, unique, constraints, null, null, null);
     }
 
     /**
@@ -74,6 +99,6 @@ public record Attribute(
      * @return atributo nuevo con el resto igual
      */
     public Attribute withSqlType(final String value) {
-        return new Attribute(id, name, columnName, type, required, unique, constraints, value);
+        return new Attribute(id, name, columnName, type, required, unique, constraints, value, access, filter);
     }
 }

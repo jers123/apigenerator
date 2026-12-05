@@ -4,6 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.jers.apigenerator.core.version.ArtifactCoordinates;
 import org.jers.apigenerator.core.version.ArtifactVersions;
 import org.jers.apigenerator.core.version.VersionProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -49,7 +50,7 @@ public class MavenCentralVersionProvider implements VersionProvider {
      * @param cacheTtl              duración de la caché
      */
     public MavenCentralVersionProvider(
-            final RestClient mavenRepositoryClient,
+            @Qualifier("mavenRepositoryClient") final RestClient mavenRepositoryClient,
             final Clock clock,
             @Value("${app.versions.cache-ttl}") final Duration cacheTtl) {
         this.repository = mavenRepositoryClient;

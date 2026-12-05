@@ -76,6 +76,15 @@
     </mat-form-field>
     }
 
+    @if (isPlugin(row)) {
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" floatLabel="always">
+        <mat-label>Id del plugin en Gradle</mat-label>
+        <input matInput [formControl]="row.controls.gradlePluginId" placeholder="org.springframework.boot"
+            [attr.data-testid]="'gradle-plugin-id-' + i" />
+        <mat-hint>{{ pluginIdRequired() ? 'Obligatorio en un grupo Gradle' : 'Opcional' }}</mat-hint>
+    </mat-form-field>
+    }
+
     <div class="flags">
         <mat-checkbox [formControl]="row.controls.includedByDefault">Incluida por defecto</mat-checkbox>
         <mat-checkbox [formControl]="row.controls.reactive">Reactiva</mat-checkbox>
@@ -90,6 +99,16 @@
     }
     @if (row.hasError('reactiveByDefault')) {
     <p class="row-error">Una dependencia reactiva no puede ir incluida por defecto: solo se activa en modo reactivo.</p>
+    }
+    @if (row.hasError('gradlePluginIdPattern')) {
+    <p class="row-error" [attr.data-testid]="'plugin-id-error-' + i">
+        El id del plugin usa letras, números, '.' y '-', por ejemplo org.springframework.boot.
+    </p>
+    }
+    @if (pluginIdMissing(row)) {
+    <p class="row-error" [attr.data-testid]="'plugin-id-required-' + i">
+        Un plugin de un grupo Gradle necesita su id: es el que se escribe en plugins &#123; id '…' &#125; de build.gradle.
+    </p>
     }
 </div>
 } @empty {

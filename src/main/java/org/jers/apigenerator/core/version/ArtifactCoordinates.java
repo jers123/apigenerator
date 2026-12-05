@@ -20,6 +20,15 @@ public record ArtifactCoordinates(String groupId, String artifactId) {
     private static final Pattern MAVEN_ID = Pattern.compile("[A-Za-z0-9_][A-Za-z0-9_.-]*");
 
     /**
+     * Distribución de Gradle. No está publicada en un repositorio Maven: sus
+     * versiones se consultan en services.gradle.org, y estas coordenadas solo
+     * la identifican en el catálogo y en las versiones elegidas.
+     *
+     * <p>Se declara después de {@link #MAVEN_ID}, que su construcción necesita.</p>
+     */
+    public static final ArtifactCoordinates GRADLE_DISTRIBUTION = new ArtifactCoordinates("org.gradle", "gradle");
+
+    /**
      * Valida las coordenadas.
      *
      * @throws org.jers.apigenerator.core.common.DomainValidationException si alguna parte está vacía o tiene

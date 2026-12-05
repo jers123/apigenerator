@@ -25,9 +25,15 @@ import java.util.stream.Collectors;
  * al arrancar; después, el catálogo se sirve desde memoria y cada cambio se
  * escribe de forma atómica antes de publicarse.</p>
  *
- * <p>Un archivo de la versión 1, sin dependencias base, se actualiza al
- * arrancar: recibe la base de fábrica y a cada método, también a los creados
- * por el usuario, se le quitan las dependencias que ya están en la base.</p>
+ * <p>Un archivo de una versión anterior se actualiza una sola vez, versión
+ * por versión:</p>
+ * <ul>
+ *   <li>a la 2: recibe la base de fábrica y a cada método, también a los
+ *   creados por el usuario, se le quitan las dependencias que ya están en
+ *   la base;</li>
+ *   <li>a la 3: cada método indica si sirve para SOAP; los de fábrica toman
+ *   el valor de fábrica y los del usuario, el de su tipo.</li>
+ * </ul>
  */
 @Slf4j
 @Component
@@ -36,8 +42,14 @@ public class JsonSecurityCatalogRepository implements SecurityCatalogRepository 
     /** Nombre del archivo dentro de la carpeta de datos. */
     static final String FILE_NAME = "security.json";
 
-    /** Versión del formato del archivo; la 2 agregó las dependencias base. */
-    static final int SCHEMA_VERSION = 2;
+    /** Versión que agregó las dependencias base. */
+    static final int VERSION_WITH_BASE = 2;
+
+    /** Versión que agregó si cada método sirve para SOAP. */
+    static final int VERSION_WITH_SOAP = 3;
+
+    /** Versión vigente del formato del archivo. */
+    static final int SCHEMA_VERSION = VERSION_WITH_SOAP;
 
     /** Archivo del catálogo. */
     private final JsonFileStore<SecurityCatalogFile> store;
@@ -60,10 +72,13 @@ public class JsonSecurityCatalogRepository implements SecurityCatalogRepository 
         SecurityCatalogFile file = store.loadOrInitialize(defaults);
         int version = file.schemaVersion() == null ? 1 : file.schemaVersion();
         if (version < SCHEMA_VERSION) {
-            this.catalog = withoutBaseArtifacts(store.readResource(defaults).base(), file.mechanismsOrEmpty());
+            SecurityCatalogFile factory = store.readResource(defaults);
+            SecurityCatalog loaded = version < VERSION_WITH_BASE
+                    ? withoutBaseArtifacts(factory.base(), file.mechanismsOrEmpty())
+                    : file.toCatalog();
+            this.catalog = withSoapSupport(loaded, factory.toCatalog());
             store.write(SecurityCatalogFile.of(catalog));
-            log.info("{} actualizado del formato {} al {}: se agregaron las dependencias base de seguridad",
-                    store.file(), version, SCHEMA_VERSION);
+            log.info("{} actualizado del formato {} al {}", store.file(), version, SCHEMA_VERSION);
         } else {
             this.catalog = file.toCatalog();
         }
@@ -111,6 +126,23 @@ public class JsonSecurityCatalogRepository implements SecurityCatalogRepository 
                         .toList()))
                 .toList();
         return new SecurityCatalog(base, trimmed);
+    }
+
+    /**
+     * Indica en cada método si sirve para SOAP: el valor de fábrica si es un
+     * método de fábrica y, si no, el de su tipo.
+     *
+     * @param loaded  catálogo del usuario
+     * @param factory catálogo de fábrica
+     * @return catálogo con el valor de SOAP en cada método
+     */
+    private static SecurityCatalog withSoapSupport(final SecurityCatalog loaded, final SecurityCatalog factory) {
+        List<SecurityMechanism> mechanisms = loaded.mechanisms().stream()
+                .map(mechanism -> mechanism.withSoapSupported(factory.findMechanism(mechanism.id())
+                        .map(SecurityMechanism::soapSupported)
+                        .orElse(mechanism.role().soapByDefault())))
+                .toList();
+        return new SecurityCatalog(loaded.base(), mechanisms);
     }
 
     /**

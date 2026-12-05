@@ -12,9 +12,11 @@ import org.springframework.core.io.ClassPathResource;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -22,6 +24,8 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class JsonSecurityCatalogRepositoryTest {
+
+    private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
     /** Archivo de la versión 1: HTTP Basic con el starter de la base y un extra propio del usuario. */
     private static final String VERSION_1 = """
@@ -37,12 +41,51 @@ class JsonSecurityCatalogRepositoryTest {
                   "includedByDefault": true}]}]}
             """;
 
+    /**
+     * Archivo de la versión 2, sin {@code soapSupported}: dos métodos de
+     * fábrica y dos creados por el usuario, uno de inicio de sesión y un complemento.
+     */
+    private static final String VERSION_2 = """
+            {"schemaVersion": 2,
+             "base": [{"name": "Spring Security", "groupId": "org.springframework.boot",
+                       "artifactId": "spring-boot-starter-security", "kind": "LIBRARY",
+                       "mavenScope": "COMPILE", "gradleScope": "IMPLEMENTATION", "includedByDefault": true}],
+             "mechanisms": [
+              {"id": "api-key", "name": "API Key", "description": "", "role": "API_AUTHENTICATION",
+               "reactiveSupported": true, "requiresIssuer": false, "managesUsers": false, "conflictsWith": [],
+               "dependencies": []},
+              {"id": "form-login", "name": "Formulario con sesión", "description": "", "role": "BROWSER_LOGIN",
+               "reactiveSupported": true, "requiresIssuer": false, "managesUsers": true, "conflictsWith": [],
+               "dependencies": []},
+              {"id": "mi-login", "name": "Mi login", "description": "", "role": "BROWSER_LOGIN",
+               "reactiveSupported": true, "requiresIssuer": false, "managesUsers": true, "conflictsWith": [],
+               "dependencies": []},
+              {"id": "mi-filtro", "name": "Mi filtro", "description": "", "role": "ADD_ON",
+               "reactiveSupported": true, "requiresIssuer": false, "managesUsers": false, "conflictsWith": [],
+               "dependencies": []}]}
+            """;
+
     @TempDir
     private Path dataDir;
 
     private JsonSecurityCatalogRepository repository() {
-        return new JsonSecurityCatalogRepository(new JsonFileStoreFactory(JsonMapper.builder().build(), dataDir),
+        return new JsonSecurityCatalogRepository(new JsonFileStoreFactory(MAPPER, dataDir),
                 new ClassPathResource("defaults/security.json"));
+    }
+
+    private Path file() {
+        return dataDir.resolve(JsonSecurityCatalogRepository.FILE_NAME);
+    }
+
+    @SuppressWarnings("unchecked")
+    private Object writtenSchemaVersion() throws IOException {
+        try (InputStream input = Files.newInputStream(file())) {
+            return MAPPER.readValue(input, Map.class).get("schemaVersion");
+        }
+    }
+
+    private static boolean soapOf(final SecurityCatalog catalog, final String id) {
+        return catalog.findMechanism(id).orElseThrow().soapSupported();
     }
 
     /** Dependencias de la base y de todos los métodos. */
@@ -52,15 +95,16 @@ class JsonSecurityCatalogRepositoryTest {
     }
 
     @Test
-    void firstRunCopiesTheFactoryBaseAndMechanisms() {
+    void firstRunCopiesTheFactoryBaseAndMechanisms() throws IOException {
         SecurityCatalog catalog = repository().catalog();
 
-        assertThat(dataDir.resolve(JsonSecurityCatalogRepository.FILE_NAME)).exists();
+        assertThat(file()).exists();
         assertThat(catalog.base()).extracting(Dependency::artifactId)
                 .containsExactly("spring-boot-starter-security", "spring-boot-starter-security-test");
         assertThat(catalog.mechanisms()).extracting(SecurityMechanism::id).containsExactly(
                 "http-basic", "api-key", "jwt", "oauth2-resource-server", "form-login", "oidc-login",
                 "method-security", "cors", "authorization-server");
+        assertThat(writtenSchemaVersion()).isEqualTo(JsonSecurityCatalogRepository.SCHEMA_VERSION);
     }
 
     @Test
@@ -100,9 +144,16 @@ class JsonSecurityCatalogRepositoryTest {
     }
 
     @Test
+    void onlyTheBrowserLoginsAndCorsAreForRestOnly() {
+        assertThat(repository().catalog().mechanisms())
+                .filteredOn(mechanism -> !mechanism.soapSupported())
+                .extracting(SecurityMechanism::id)
+                .containsExactly("form-login", "oidc-login", "cors");
+    }
+
+    @Test
     void aVersion1FileGetsTheBaseAndLosesItFromEveryMechanism() throws IOException {
-        Path file = dataDir.resolve(JsonSecurityCatalogRepository.FILE_NAME);
-        Files.writeString(file, VERSION_1);
+        Files.writeString(file(), VERSION_1);
 
         SecurityCatalog migrated = repository().catalog();
 
@@ -110,8 +161,33 @@ class JsonSecurityCatalogRepositoryTest {
                 .containsExactly("spring-boot-starter-security", "spring-boot-starter-security-test");
         assertThat(migrated.findMechanism("http-basic").orElseThrow().dependencies())
                 .extracting(Dependency::artifactId).containsExactly("mi-extra");
-        assertThat(Files.readString(file)).contains("schemaVersion");
+        assertThat(soapOf(migrated, "http-basic")).isTrue();
+        assertThat(writtenSchemaVersion()).isEqualTo(JsonSecurityCatalogRepository.SCHEMA_VERSION);
         assertThat(repository().catalog()).isEqualTo(migrated);
+    }
+
+    @Test
+    void aVersion2FileTakesTheFactorySoapValueOrTheOneOfItsRole() throws IOException {
+        Files.writeString(file(), VERSION_2);
+
+        SecurityCatalog migrated = repository().catalog();
+
+        assertThat(soapOf(migrated, "api-key")).isTrue();
+        assertThat(soapOf(migrated, "form-login")).isFalse();
+        assertThat(soapOf(migrated, "mi-login")).isFalse();
+        assertThat(soapOf(migrated, "mi-filtro")).isTrue();
+        assertThat(migrated.base()).extracting(Dependency::artifactId).containsExactly("spring-boot-starter-security");
+        assertThat(writtenSchemaVersion()).isEqualTo(JsonSecurityCatalogRepository.SCHEMA_VERSION);
+    }
+
+    @Test
+    void theMigratedFileIsNotMigratedTwice() throws IOException {
+        Files.writeString(file(), VERSION_2);
+        repository().modify(catalog -> new SecurityCatalog(catalog.base(), catalog.mechanisms().stream()
+                .map(mechanism -> mechanism.id().equals("mi-filtro") ? mechanism.withSoapSupported(false) : mechanism)
+                .toList()));
+
+        assertThat(soapOf(repository().catalog(), "mi-filtro")).isFalse();
     }
 
     @Test

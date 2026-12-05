@@ -164,11 +164,127 @@ export const TEMPORAL_RULES: readonly TemporalRuleOption[] = [
   { value: 'FUTURE_OR_PRESENT', label: 'En el futuro o ahora' },
 ];
 
+// ── API de las entidades ─────────────────────────────────────────────
+
+/** Operación REST de una entidad (espejo de `ApiOperation`). */
+export type ApiOperation = 'LIST' | 'GET' | 'CREATE' | 'REPLACE' | 'UPDATE' | 'DELETE';
+
+/** Opción de operación para los formularios. */
+export interface ApiOperationOption {
+  /** Valor que se envía a la API. */
+  readonly value: ApiOperation;
+  /** Nombre legible. */
+  readonly label: string;
+  /** Método HTTP. */
+  readonly httpMethod: string;
+  /** Lo que se agrega a la ruta: vacío o `/{id}`. */
+  readonly pathSuffix: string;
+  /** Código HTTP si sale bien. */
+  readonly successStatus: number;
+}
+
+/** Operaciones en el orden del backend. */
+export const API_OPERATIONS: readonly ApiOperationOption[] = [
+  { value: 'LIST', label: 'Listar', httpMethod: 'GET', pathSuffix: '', successStatus: 200 },
+  { value: 'GET', label: 'Obtener por id', httpMethod: 'GET', pathSuffix: '/{id}', successStatus: 200 },
+  { value: 'CREATE', label: 'Crear', httpMethod: 'POST', pathSuffix: '', successStatus: 201 },
+  { value: 'REPLACE', label: 'Reemplazar', httpMethod: 'PUT', pathSuffix: '/{id}', successStatus: 200 },
+  { value: 'UPDATE', label: 'Actualizar en parte', httpMethod: 'PATCH', pathSuffix: '/{id}', successStatus: 200 },
+  { value: 'DELETE', label: 'Borrar', httpMethod: 'DELETE', pathSuffix: '/{id}', successStatus: 204 },
+];
+
+/** Cómo se devuelve el listado (espejo de `ListingMode`). */
+export type ListingMode = 'FULL' | 'PAGED';
+
+/** Opción de listado para los formularios. */
+export interface ListingModeOption {
+  /** Valor que se envía a la API. */
+  readonly value: ListingMode;
+  /** Nombre legible. */
+  readonly label: string;
+}
+
+/** Modos de listado en el orden del backend. */
+export const LISTING_MODES: readonly ListingModeOption[] = [
+  { value: 'FULL', label: 'Lista completa' },
+  { value: 'PAGED', label: 'Paginado (page, size, sort)' },
+];
+
+/** Qué expone la API de una entidad (espejo de `EntityApi`). */
+export interface EntityApi {
+  /** Operaciones activadas, en el orden de {@link API_OPERATIONS}. */
+  readonly operations: readonly ApiOperation[];
+  /** Cómo se devuelve el listado. */
+  readonly listing: ListingMode;
+  /** Ids internos de los atributos únicos con búsqueda propia. */
+  readonly lookupAttributeIds: readonly string[];
+}
+
+/** API de una entidad nueva: todo menos `PATCH`, lista completa y sin búsquedas. */
+export const DEFAULT_ENTITY_API: EntityApi = {
+  operations: ['LIST', 'GET', 'CREATE', 'REPLACE', 'DELETE'],
+  listing: 'FULL',
+  lookupAttributeIds: [],
+};
+
+/** Cómo aparece un atributo en la API (espejo de `AttributeAccess`). */
+export type AttributeAccess = 'READ_WRITE' | 'READ_ONLY' | 'WRITE_ONLY';
+
+/** Opción de acceso para los formularios. */
+export interface AttributeAccessOption {
+  /** Valor que se envía a la API. */
+  readonly value: AttributeAccess;
+  /** Nombre legible. */
+  readonly label: string;
+}
+
+/** Accesos en el orden del backend. */
+export const ATTRIBUTE_ACCESSES: readonly AttributeAccessOption[] = [
+  { value: 'READ_WRITE', label: 'Lectura y escritura' },
+  { value: 'READ_ONLY', label: 'Solo lectura' },
+  { value: 'WRITE_ONLY', label: 'Solo escritura' },
+];
+
+/** Cómo filtra el listado un atributo (espejo de `FilterMode`). */
+export type FilterMode = 'NONE' | 'EQUALS' | 'CONTAINS' | 'RANGE';
+
+/** Opción de filtro para los formularios. */
+export interface FilterModeOption {
+  /** Valor que se envía a la API. */
+  readonly value: FilterMode;
+  /** Nombre legible. */
+  readonly label: string;
+}
+
+/** Modos de filtro en el orden del backend. */
+export const FILTER_MODES: readonly FilterModeOption[] = [
+  { value: 'NONE', label: 'Sin filtro' },
+  { value: 'EQUALS', label: 'Igual a' },
+  { value: 'CONTAINS', label: 'Contiene' },
+  { value: 'RANGE', label: 'Rango' },
+];
+
+/** Ruta que expondrá la API de una entidad (espejo de `ApiRoute`). */
+export interface ApiRoute {
+  /** Método HTTP. */
+  readonly httpMethod: string;
+  /** Ruta completa, por ejemplo `/clientes/{id}`. */
+  readonly path: string;
+  /** Código HTTP si sale bien. */
+  readonly successStatus: number;
+  /** Qué hace. */
+  readonly description: string;
+  /** Atributo de una búsqueda o relación de un sub‑recurso, o `null`. */
+  readonly sourceId: string | null;
+}
+
+// ── Modelo ───────────────────────────────────────────────────────────
+
 /** Tipo de un atributo: un tipo simple o un enum del modelo (espejo de `AttributeType`). */
 export interface AttributeType {
   /** Tipo simple, o `null` si usa un enum. */
   readonly scalar: ScalarType | null;
-  /** Id interno del enum, o `null` si es simple; los enums aún no están disponibles. */
+  /** Id interno del enum, o `null` si es simple. */
   readonly enumId: string | null;
 }
 
@@ -212,9 +328,14 @@ export interface Attribute {
   readonly constraints: AttributeConstraints;
   /**
    * Plantilla del tipo SQL elegido en el motor de desarrollo. Sin ella (o
-   * en `null`), la columna usa el predeterminado de su tipo Java.
+   * en `null`), la columna usa el predeterminado de su tipo Java. Un enum
+   * nunca tiene.
    */
   readonly sqlType?: string | null;
+  /** Cómo aparece en la API; sin el campo es lectura y escritura. */
+  readonly access?: AttributeAccess;
+  /** Cómo filtra el listado; sin el campo no filtra. */
+  readonly filter?: FilterMode;
 }
 
 /** Relación de una entidad con otra (espejo de `Relation`). */
@@ -235,6 +356,8 @@ export interface Relation {
   readonly joinColumn: string | null;
   /** Tabla intermedia escrita por el usuario (solo N‑N), o `null` para derivarla. */
   readonly joinTable: string | null;
+  /** Si el lado «uno» expone la ruta del lado «muchos»; sin el campo, no. */
+  readonly subresource?: boolean;
 }
 
 /** Superclase con `@MappedSuperclass` (espejo de `Superclass`). */
@@ -267,7 +390,264 @@ export interface Entity {
   readonly attributes: readonly Attribute[];
   /** Relaciones que declara. */
   readonly relations: readonly Relation[];
+  /** Qué expone su API; sin el campo, la de una entidad nueva. */
+  readonly api?: EntityApi;
 }
+
+/** Valor de un enum del modelo (espejo de `EnumValue`). */
+export interface EnumValue {
+  /** Id interno estable; lo crea la pantalla. */
+  readonly id: string;
+  /** Constante en mayúsculas con guion bajo, por ejemplo `PENDIENTE_PAGO`. */
+  readonly name: string;
+  /** Texto legible, o `null` para derivarlo de la constante. */
+  readonly label: string | null;
+}
+
+/** Enum del modelo (espejo de `ModelEnum`). */
+export interface ModelEnum {
+  /** Id interno estable; lo crea la pantalla. */
+  readonly id: string;
+  /** Nombre en PascalCase. */
+  readonly name: string;
+  /** Valores, en el orden en que se declaran. */
+  readonly values: readonly EnumValue[];
+}
+
+// ── DTO de error ─────────────────────────────────────────────────────
+
+/** Clase de campo del DTO de error (espejo de `ErrorFieldKind`). */
+export type ErrorFieldKind = 'TIMESTAMP' | 'STATUS' | 'ERROR' | 'MESSAGE' | 'PATH' | 'DETAILS' | 'CUSTOM';
+
+/** Opción de clase de campo para los formularios. */
+export interface ErrorFieldKindOption {
+  /** Valor que se envía a la API. */
+  readonly value: ErrorFieldKind;
+  /** Nombre legible. */
+  readonly label: string;
+  /** Nombre en un DTO de fábrica; vacío en un campo propio. */
+  readonly defaultName: string;
+  /** Tipo si no se elige otro, o `null` en los detalles. */
+  readonly defaultType: ScalarType | null;
+  /** Tipos que admite, en el orden del backend. */
+  readonly allowedTypes: readonly ScalarType[];
+}
+
+/** Clases de campo en el orden del backend. */
+export const ERROR_FIELD_KINDS: readonly ErrorFieldKindOption[] = [
+  {
+    value: 'TIMESTAMP', label: 'Momento', defaultName: 'timestamp', defaultType: 'INSTANT',
+    allowedTypes: ['LOCAL_DATE_TIME', 'OFFSET_DATE_TIME', 'ZONED_DATE_TIME', 'INSTANT'],
+  },
+  { value: 'STATUS', label: 'Código HTTP', defaultName: 'status', defaultType: 'INTEGER', allowedTypes: ['STRING', 'INTEGER'] },
+  { value: 'ERROR', label: 'Texto del código', defaultName: 'error', defaultType: 'STRING', allowedTypes: ['STRING'] },
+  { value: 'MESSAGE', label: 'Mensaje', defaultName: 'message', defaultType: 'STRING', allowedTypes: ['STRING'] },
+  { value: 'PATH', label: 'Ruta', defaultName: 'path', defaultType: 'STRING', allowedTypes: ['STRING'] },
+  { value: 'DETAILS', label: 'Detalles de validación', defaultName: 'details', defaultType: null, allowedTypes: [] },
+  {
+    value: 'CUSTOM', label: 'Propio', defaultName: '', defaultType: 'STRING',
+    allowedTypes: ['STRING', 'INTEGER', 'LONG', 'BIG_DECIMAL', 'BOOLEAN', 'INSTANT', 'UUID'],
+  },
+];
+
+/** Campo del DTO de error (espejo de `ErrorField`). */
+export interface ErrorField {
+  /** Id interno estable. */
+  readonly id: string;
+  /** Nombre en camelCase. */
+  readonly name: string;
+  /** Qué contiene. */
+  readonly kind: ErrorFieldKind;
+  /** Tipo Java, o `null` en los detalles. */
+  readonly type: ScalarType | null;
+  /** Valor fijo de un campo propio, o `null`. */
+  readonly fixedValue: string | null;
+}
+
+/** Caso del `@RestControllerAdvice` generado (espejo de `ErrorHandlerKind`). */
+export type ErrorHandlerKind =
+  | 'NOT_FOUND'
+  | 'ROUTE_NOT_FOUND'
+  | 'VALIDATION'
+  | 'MALFORMED_JSON'
+  | 'METHOD_NOT_ALLOWED'
+  | 'UNSUPPORTED_MEDIA_TYPE'
+  | 'CONFLICT'
+  | 'UNEXPECTED'
+  | 'CUSTOM';
+
+/** Opción de caso para los formularios. */
+export interface ErrorHandlerKindOption {
+  /** Valor que se envía a la API. */
+  readonly value: ErrorHandlerKind;
+  /** Nombre legible. */
+  readonly label: string;
+  /** Código HTTP; en el propio es solo el que se propone. */
+  readonly status: number;
+  /** Mensaje de fábrica. */
+  readonly message: string;
+  /** Si se puede apagar. */
+  readonly optional: boolean;
+  /** Marcadores que admite el mensaje, sin llaves. */
+  readonly placeholders: readonly string[];
+}
+
+/** Casos en el orden del backend. */
+export const ERROR_HANDLER_KINDS: readonly ErrorHandlerKindOption[] = [
+  {
+    value: 'NOT_FOUND', label: 'Recurso no existe', status: 404, message: 'No existe {entidad} con id {id}',
+    optional: true, placeholders: ['entidad', 'id'],
+  },
+  {
+    value: 'ROUTE_NOT_FOUND', label: 'Ruta inexistente', status: 404, message: 'La ruta {ruta} no existe',
+    optional: true, placeholders: ['ruta'],
+  },
+  {
+    value: 'VALIDATION', label: 'Validación', status: 400, message: 'Los datos no son válidos',
+    optional: false, placeholders: [],
+  },
+  {
+    value: 'MALFORMED_JSON', label: 'JSON mal formado', status: 400,
+    message: 'El cuerpo de la petición no es un JSON válido', optional: true, placeholders: [],
+  },
+  {
+    value: 'METHOD_NOT_ALLOWED', label: 'Método no permitido', status: 405,
+    message: 'El método {metodo} no está permitido en {ruta}', optional: true, placeholders: ['metodo', 'ruta'],
+  },
+  {
+    value: 'UNSUPPORTED_MEDIA_TYPE', label: 'Tipo de contenido', status: 415,
+    message: 'Solo se acepta application/json', optional: true, placeholders: [],
+  },
+  {
+    value: 'CONFLICT', label: 'Valor único repetido', status: 409, message: 'Ya existe un registro con ese valor',
+    optional: true, placeholders: [],
+  },
+  {
+    value: 'UNEXPECTED', label: 'Error inesperado', status: 500, message: 'Ocurrió un error inesperado',
+    optional: false, placeholders: [],
+  },
+  {
+    value: 'CUSTOM', label: 'Excepción propia', status: 400, message: 'Error de la aplicación',
+    optional: true, placeholders: [],
+  },
+];
+
+/** Caso del DTO de error (espejo de `ErrorHandler`). */
+export interface ErrorHandler {
+  /** Id interno estable. */
+  readonly id: string;
+  /** Qué caso es. */
+  readonly kind: ErrorHandlerKind;
+  /** Si se genera. */
+  readonly enabled: boolean;
+  /** Código HTTP, o `null` si a una excepción propia le falta. */
+  readonly status: number | null;
+  /** Mensaje. */
+  readonly message: string;
+  /** Excepción de un caso propio, o `null`. */
+  readonly exceptionClass: string | null;
+}
+
+/** Formato del cuerpo de las respuestas de error (espejo de `ErrorFormat`). */
+export type ErrorFormat = 'CUSTOM_DTO' | 'PROBLEM_DETAIL';
+
+/** Opción de formato para los formularios. */
+export interface ErrorFormatOption {
+  /** Valor que se envía a la API. */
+  readonly value: ErrorFormat;
+  /** Nombre legible. */
+  readonly label: string;
+  /** Explicación breve. */
+  readonly description: string;
+}
+
+/** Formatos en el orden del backend; el primero es el de fábrica. */
+export const ERROR_FORMATS: readonly ErrorFormatOption[] = [
+  { value: 'CUSTOM_DTO', label: 'DTO propio', description: 'una clase propia con los campos que elijas' },
+  {
+    value: 'PROBLEM_DETAIL', label: 'ProblemDetail (RFC 9457)',
+    description: 'el estándar que trae Spring: type, title, status, detail e instance, más las propiedades que agregues',
+  },
+];
+
+/** Miembros estándar de ProblemDetail, en orden (espejo de `ErrorFormat.getStandardMembers`). */
+export const PROBLEM_DETAIL_MEMBERS: readonly string[] = ['type', 'title', 'status', 'detail', 'instance'];
+
+/** Miembro de ProblemDetail que cubre cada clase de campo; las demás van como propiedades extra. */
+export const PROBLEM_DETAIL_COVERED: Readonly<Partial<Record<ErrorFieldKind, string>>> = {
+  STATUS: 'status',
+  ERROR: 'title',
+  MESSAGE: 'detail',
+  PATH: 'instance',
+};
+
+/** DTO de error de la API generada (espejo de `ErrorResponse`). */
+export interface ErrorResponse {
+  /** Nombre de la clase. */
+  readonly className: string;
+  /** Campo con el atributo que falló en cada detalle. */
+  readonly detailFieldName: string;
+  /** Campo con el mensaje en cada detalle. */
+  readonly detailMessageName: string;
+  /** Campos, en orden. */
+  readonly fields: readonly ErrorField[];
+  /** Casos, en orden. */
+  readonly handlers: readonly ErrorHandler[];
+  /** Formato del cuerpo; sin el campo, DTO propio. Con ProblemDetail la clase no se usa. */
+  readonly format?: ErrorFormat;
+}
+
+/**
+ * Id fijo de un campo de fábrica, igual que `ErrorResponse.builtInFieldId`.
+ * @param kind clase de campo
+ * @returns por ejemplo `ef-timestamp`
+ */
+export function builtInFieldId(kind: ErrorFieldKind): string {
+  return `ef-${kind.toLowerCase().replaceAll('_', '-')}`;
+}
+
+/**
+ * Id fijo de un caso de fábrica, igual que `ErrorResponse.builtInHandlerId`.
+ * @param kind caso
+ * @returns por ejemplo `eh-not-found`
+ */
+export function builtInHandlerId(kind: ErrorHandlerKind): string {
+  return `eh-${kind.toLowerCase().replaceAll('_', '-')}`;
+}
+
+/** DTO de error de fábrica, igual que `ErrorResponse.defaults()`. */
+export const DEFAULT_ERROR_RESPONSE: ErrorResponse = {
+  className: 'ErrorResponse',
+  detailFieldName: 'field',
+  detailMessageName: 'message',
+  fields: ERROR_FIELD_KINDS.filter((kind) => kind.value !== 'CUSTOM').map((kind) => ({
+    id: builtInFieldId(kind.value),
+    name: kind.defaultName,
+    kind: kind.value,
+    type: kind.defaultType,
+    fixedValue: null,
+  })),
+  handlers: ERROR_HANDLER_KINDS.filter((kind) => kind.value !== 'CUSTOM').map((kind) => ({
+    id: builtInHandlerId(kind.value),
+    kind: kind.value,
+    enabled: true,
+    status: kind.status,
+    message: kind.message,
+    exceptionClass: null,
+  })),
+};
+
+/** Ejemplo de una respuesta de error (espejo de `ErrorExample`). */
+export interface ErrorExample {
+  /** Caso. */
+  readonly label: string;
+  /** Código HTTP. */
+  readonly status: number;
+  /** Cuerpo JSON. */
+  readonly body: Readonly<Record<string, unknown>>;
+}
+
+// ── Modelo completo y respuestas ─────────────────────────────────────
 
 /** Campos de auditoría; van donde va el id (espejo de `AuditFields`). */
 export interface AuditFields {
@@ -302,6 +682,10 @@ export interface DomainModel {
   readonly superclasses: readonly Superclass[];
   /** Entidades, en el orden en que se muestran. */
   readonly entities: readonly Entity[];
+  /** Enums, en el orden en que se muestran; sin el campo equivale a ninguno. */
+  readonly enums?: readonly ModelEnum[];
+  /** DTO de error; sin el campo, el de fábrica. */
+  readonly errorResponse?: ErrorResponse;
 }
 
 /** Modelo vacío con los valores por defecto del backend. */
@@ -326,6 +710,9 @@ export interface ModelIssue {
   /** Explicación. */
   readonly message: string;
 }
+
+/** Elemento de los problemas del DTO de error en general (espejo de `ErrorResponseRules.ELEMENT_ID`). */
+export const ERROR_RESPONSE_ELEMENT_ID = 'error-response';
 
 /** Respuesta de `POST /api/v1/models/fit` (espejo de `SqlTypeFit`). */
 export interface SqlTypeFit {
@@ -375,6 +762,8 @@ export interface EntityNames {
   readonly columns: Readonly<Record<string, string>>;
   /** Inversos que llegan a esta entidad. */
   readonly inverses: readonly InverseRelation[];
+  /** Rutas de su API; sin el campo, ninguna conocida. */
+  readonly routes?: readonly ApiRoute[];
 }
 
 /** Nombres efectivos de una superclase (espejo de `SuperclassNamesResponse`). */
@@ -397,6 +786,8 @@ export interface ModelValidationResult {
   readonly superclasses: readonly SuperclassNames[];
   /** Mapeo de cada relación cuyo destino existe. */
   readonly relations: readonly RelationMapping[];
+  /** Ejemplos de las respuestas de error; sin el campo, ninguno. */
+  readonly errorExamples?: readonly ErrorExample[];
 }
 
 /** Grupos del catálogo que el modelo agrega solos (espejo de `ModelDependencyGroups`). */
@@ -411,7 +802,7 @@ export interface ModelDependencyGroups {
 export interface DiagramNode {
   /** Identificador en el texto Mermaid, por ejemplo `cliente`. */
   readonly name: string;
-  /** Id interno de la entidad o superclase. */
+  /** Id interno de la entidad, superclase o enum. */
   readonly elementId: string;
 }
 

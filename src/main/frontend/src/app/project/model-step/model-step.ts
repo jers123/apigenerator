@@ -11,20 +11,24 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatTabsModule } from '@angular/material/tabs';
 import { debounceTime, map, startWith, switchMap } from 'rxjs';
 import { AttributeTable } from '../attribute-table/attribute-table';
+import { EntityApiEditor, LookupCandidate } from '../entity-api-editor/entity-api-editor';
+import { EnumEditor } from '../enum-editor/enum-editor';
 import { IncomingRelation, RelationTable } from '../relation-table/relation-table';
 import { DatabaseEngine } from '../../database/database.models';
+import { SCALAR_TYPES_ALPHABETICAL } from '../../database/engine-admin/engine-form';
 import { ModelDiagram } from '../../model/model-diagram/model-diagram';
 import { ModelApi } from '../../model/model-api';
-import { addEntity, addSuperclass, compatibleGenerations, EntityForm, ID_TYPES, ModelForm, parentCandidates, relationsPointingTo, removeEntity, removeSuperclass, SuperclassForm, toDomainModel } from '../../model/model-form';
-import { DomainModel, EntityNames, ID_PLACEMENTS, ModelIssue, ModelValidationResult, RelationMapping, ScalarType } from '../../model/model.models';
+import { addEntity, addEnum, addSuperclass, attributesUsingEnum, compatibleGenerations, EntityForm, EnumForm, ModelForm, parentCandidates, relationsPointingTo, removeEntity, removeEnum, removeSuperclass, SuperclassForm, toDomainModel } from '../../model/model-form';
+import { ApiRoute, DEFAULT_ERROR_RESPONSE, DomainModel, EntityNames, ERROR_HANDLER_KINDS, ERROR_RESPONSE_ELEMENT_ID, ErrorExample, ID_PLACEMENTS, ModelEnum, ModelIssue, ModelValidationResult, RelationMapping, ScalarType, ScalarTypeOption } from '../../model/model.models';
 import { chosenKey, chosenLabel, findChoice, SqlTypeGroup, sqlTypeGroups } from '../../model/sql-type-choices';
 import { problemMessage } from '../../shared/problem-detail';
+import { ErrorResponseEditor } from '../error-response-editor/error-response-editor';
 
 /** Espera tras el último cambio antes de validar y dibujar, para no llamar en cada tecla. */
 export const VALIDATION_DELAY_MS = 400;
 
 /** Elementos que se eligen en las listas. */
-export type SelectableKind = 'superclass' | 'entity';
+export type SelectableKind = 'superclass' | 'entity' | 'enum' | 'errors';
 
 /** Valor completo del formulario del modelo. */
 type ModelFormValue = ReturnType<ModelForm['getRawValue']>;
@@ -32,13 +36,22 @@ type ModelFormValue = ReturnType<ModelForm['getRawValue']>;
 /** Sin columnas derivadas. */
 const NO_COLUMNS: Readonly<Record<string, string>> = {};
 
+/** Sin rutas. */
+const NO_ROUTES: readonly ApiRoute[] = [];
+
+/** Sin ejemplos de error. */
+const NO_EXAMPLES: readonly ErrorExample[] = [];
+
+/** Tipos que pueden ser id, en orden alfabético. */
+const ID_TYPES_ALPHABETICAL: readonly ScalarTypeOption[] = SCALAR_TYPES_ALPHABETICAL.filter((type) => type.idCapable);
+
 /** Vista "Editor" del paso. */
 const EDITOR_VIEW = 0;
 
 /** Vista "Diagrama" del paso. */
 const DIAGRAM_VIEW = 1;
 
-/** Pestaña "General" del detalle. */
+/** Pestaña "General" del detalle; los enums y el DTO de error no tienen pestañas. */
 const GENERAL_TAB = 0;
 
 /** Pestaña "Atributos" del detalle. */
@@ -46,6 +59,9 @@ const ATTRIBUTES_TAB = 1;
 
 /** Pestaña "Relaciones" del detalle; solo en entidades. */
 const RELATIONS_TAB = 2;
+
+/** Pestaña "API" del detalle; solo en entidades. */
+export const API_TAB = 3;
 
 /** Modelo y motor que se validan juntos. */
 interface ValidationParams {
@@ -65,15 +81,15 @@ interface Selection {
 
 /** Dónde se edita un elemento con id interno. */
 interface Owner {
-  /** Tipo de la superclase o entidad que lo contiene. */
+  /** Tipo de la superclase, entidad, enum o DTO de error que lo contiene. */
   readonly kind: SelectableKind;
-  /** Id interno de esa superclase o entidad. */
+  /** Id interno de ese elemento. */
   readonly id: string;
   /** Pestaña del detalle donde se edita. */
   readonly tab: number;
 }
 
-/** Problemas de un elemento, contando sus atributos y relaciones. */
+/** Problemas de un elemento, contando sus atributos, relaciones, valores, campos o casos. */
 interface IssueCount {
   /** Errores. */
   readonly errors: number;
@@ -99,6 +115,24 @@ interface EntityItem {
   readonly name: string;
   /** Nombre de su superclase, o `null` si no hereda. */
   readonly superclassName: string | null;
+}
+
+/** Enum en la lista. */
+interface EnumItem {
+  /** Id interno. */
+  readonly id: string;
+  /** Nombre visible. */
+  readonly name: string;
+  /** Cuántos valores tiene. */
+  readonly valueCount: number;
+}
+
+/** DTO de error en la lista. */
+interface ErrorsItem {
+  /** Nombre de la clase, o el de fábrica si está vacío. */
+  readonly name: string;
+  /** Campos y casos activos, por ejemplo `6 campos · 8 casos activos`. */
+  readonly detail: string;
 }
 
 /** Opción de superclase para un selector. */
@@ -132,15 +166,16 @@ function displayName(name: string): string {
 
 /**
  * Paso "Modelo" del asistente: configuración del id y la auditoría,
- * superclases y entidades. Valida el modelo en el servidor un momento
- * después de cada cambio, con el motor de desarrollo si hay, muestra los
- * nombres derivados y los problemas, e informa al asistente si se puede
- * avanzar. Con base de desarrollo, el id y los atributos se eligen entre los
- * tipos SQL del motor. La vista "Diagrama" dibuja el mismo modelo; al pulsar
- * una tabla, clase o error, vuelve al editor con ese elemento abierto.
+ * superclases, entidades, enums y el DTO de error. Valida el modelo en el
+ * servidor un momento después de cada cambio, con el motor de desarrollo si
+ * hay, muestra los nombres derivados, las rutas de la API, los ejemplos de
+ * error y los problemas, e informa al asistente si se puede avanzar. Con
+ * base de desarrollo, el id y los atributos se eligen entre los tipos SQL
+ * del motor. La vista "Diagrama" dibuja el mismo modelo; al pulsar una
+ * tabla, clase o error, vuelve al editor con ese elemento abierto.
  */
 @Component({
-  imports: [ReactiveFormsModule, MatButtonModule, MatButtonToggleModule, MatCheckboxModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, MatSelectModule, MatTabsModule, AttributeTable, RelationTable, ModelDiagram],
+  imports: [ReactiveFormsModule, MatButtonModule, MatButtonToggleModule, MatCheckboxModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, MatSelectModule, MatTabsModule, AttributeTable, EntityApiEditor, EnumEditor, ErrorResponseEditor, RelationTable, ModelDiagram],
   selector: 'app-model-step',
   styleUrl: './model-step.css',
   templateUrl: './model-step.html',
@@ -171,11 +206,14 @@ export class ModelStep {
   /** Cliente de la API del modelo. */
   private readonly api = inject(ModelApi);
 
-  /** Tipos que pueden ser id. */
-  protected readonly idTypes = ID_TYPES;
+  /** Tipos que pueden ser id, en orden alfabético. */
+  protected readonly idTypes = ID_TYPES_ALPHABETICAL;
 
   /** Ubicaciones del id. */
   protected readonly placements = ID_PLACEMENTS;
+
+  /** Id del DTO de error en las listas y en los problemas. */
+  protected readonly errorsId = ERROR_RESPONSE_ELEMENT_ID;
 
   /** Valor completo del formulario; se actualiza con cada cambio. */
   private readonly state = toSignal(
@@ -229,6 +267,11 @@ export class ModelStep {
 
   /** Mapeo derivado de todas las relaciones del último resultado. */
   protected readonly allMappings = computed<readonly RelationMapping[]>(() => this.result()?.relations ?? []);
+
+  /** Ejemplos de respuestas de error del último resultado. */
+  protected readonly errorExamples = computed<readonly ErrorExample[]>(
+    () => this.result()?.errorExamples ?? NO_EXAMPLES,
+  );
 
   /** Estrategias compatibles con el tipo de id actual. */
   protected readonly generations = computed(() => compatibleGenerations(this.state()?.idSettings.type ?? 'LONG'));
@@ -290,6 +333,23 @@ export class ModelStep {
         owners.set(relation.id, { kind: 'entity', id: entity.id, tab: RELATIONS_TAB });
       }
     }
+    for (const modelEnum of state?.enums ?? []) {
+      owners.set(modelEnum.id, { kind: 'enum', id: modelEnum.id, tab: GENERAL_TAB });
+      for (const value of modelEnum.values) {
+        owners.set(value.id, { kind: 'enum', id: modelEnum.id, tab: GENERAL_TAB });
+      }
+    }
+    const errors = state?.errorResponse;
+    if (errors) {
+      const owner: Owner = { kind: 'errors', id: ERROR_RESPONSE_ELEMENT_ID, tab: GENERAL_TAB };
+      owners.set(ERROR_RESPONSE_ELEMENT_ID, owner);
+      for (const field of errors.fields) {
+        owners.set(field.id, owner);
+      }
+      for (const handler of errors.handlers) {
+        owners.set(handler.id, owner);
+      }
+    }
     return owners;
   });
 
@@ -336,6 +396,38 @@ export class ModelStep {
     }));
   });
 
+  /** Enums de la lista, en el orden del modelo. */
+  protected readonly enumItems = computed<readonly EnumItem[]>(() =>
+    (this.state()?.enums ?? []).map((modelEnum) => ({
+      id: modelEnum.id,
+      name: displayName(modelEnum.name),
+      valueCount: modelEnum.values.length,
+    })),
+  );
+
+  /** DTO de error en la lista: su clase, sus campos y sus casos activos. */
+  protected readonly errorsItem = computed<ErrorsItem>(() => {
+    const errors = this.state()?.errorResponse;
+    const fields = errors?.fields.length ?? 0;
+    const active = (errors?.handlers ?? []).filter(
+      (handler) =>
+        handler.enabled || !(ERROR_HANDLER_KINDS.find((kind) => kind.value === handler.kind)?.optional ?? true),
+    ).length;
+    return {
+      name: errors?.className.trim() || DEFAULT_ERROR_RESPONSE.className,
+      detail: `${fields} ${fields === 1 ? 'campo' : 'campos'} · ${active} ${active === 1 ? 'caso activo' : 'casos activos'}`,
+    };
+  });
+
+  /** Enums del modelo, para ofrecerlos como tipo en las tablas de atributos. */
+  protected readonly modelEnums = computed<readonly ModelEnum[]>(() =>
+    (this.state()?.enums ?? []).map((modelEnum) => ({
+      id: modelEnum.id,
+      name: modelEnum.name,
+      values: modelEnum.values.map((value) => ({ id: value.id, name: value.name, label: value.label || null })),
+    })),
+  );
+
   /** Vista abierta: Editor o Diagrama. */
   protected readonly view = signal(EDITOR_VIEW);
 
@@ -371,6 +463,19 @@ export class ModelStep {
     );
   });
 
+  /** Formulario del enum elegido, o `null`. */
+  protected readonly selectedEnum = computed<EnumForm | null>(() => {
+    this.state();
+    const selection = this.selected();
+    if (selection?.kind !== 'enum') {
+      return null;
+    }
+    return this.form().controls.enums.controls.find((modelEnum) => modelEnum.controls.id.value === selection.id) ?? null;
+  });
+
+  /** Si el elegido es el DTO de error. */
+  protected readonly selectedErrors = computed<boolean>(() => this.selected()?.kind === 'errors');
+
   /** Superclases que puede elegir como padre la superclase elegida. */
   protected readonly parentOptions = computed<readonly SuperclassOption[]>(() => {
     this.state();
@@ -391,6 +496,40 @@ export class ModelStep {
       return null;
     }
     return this.result()?.entities.find((names) => names.entityId === selection.id) ?? null;
+  });
+
+  /** Rutas de la API de la entidad elegida, según el último resultado. */
+  protected readonly selectedRoutes = computed<readonly ApiRoute[]>(() => this.selectedNames()?.routes ?? NO_ROUTES);
+
+  /**
+   * Atributos de la entidad elegida que podrían tener búsqueda propia:
+   * primero los heredados, desde la raíz, y luego los propios.
+   */
+  protected readonly lookupCandidates = computed<readonly LookupCandidate[]>(() => {
+    const selection = this.selected();
+    const state = this.state();
+    const entity = selection?.kind === 'entity' ? state?.entities.find((e) => e.id === selection.id) : undefined;
+    if (!entity || !state) {
+      return [];
+    }
+    const chain: (typeof state.superclasses)[number][] = [];
+    const visited = new Set<string>();
+    let current = entity.superclassId;
+    while (current !== null && !visited.has(current)) {
+      visited.add(current);
+      const superclass = state.superclasses.find((candidate) => candidate.id === current);
+      if (!superclass) {
+        break;
+      }
+      chain.unshift(superclass);
+      current = superclass.parentId;
+    }
+    return [...chain.flatMap((superclass) => superclass.attributes), ...entity.attributes].map((attribute) => ({
+      id: attribute.id,
+      name: attribute.name,
+      unique: attribute.unique,
+      writeOnly: attribute.access === 'WRITE_ONLY',
+    }));
   });
 
   /** Columnas derivadas de los atributos del elemento elegido. */
@@ -425,10 +564,16 @@ export class ModelStep {
     });
   });
 
-  /** Problemas del elemento elegido, sin contar sus atributos ni relaciones. */
+  /**
+   * Problemas del elemento elegido, sin contar sus atributos, relaciones ni
+   * valores. Los del DTO de error ya los muestra su editor.
+   */
   protected readonly selectedIssues = computed<readonly ModelIssue[]>(() => {
-    const id = this.selected()?.id;
-    return id ? this.allIssues().filter((issue) => issue.elementId === id) : [];
+    const selection = this.selected();
+    if (!selection || selection.kind === 'errors') {
+      return [];
+    }
+    return this.allIssues().filter((issue) => issue.elementId === selection.id);
   });
 
   /** Problemas del modelo en general, como los del id. */
@@ -436,7 +581,7 @@ export class ModelStep {
     this.allIssues().filter((issue) => issue.elementId === null),
   );
 
-  /** Problemas por superclase o entidad, contando sus atributos y relaciones. */
+  /** Problemas por superclase, entidad, enum o DTO de error, contando lo que contienen. */
   protected readonly issueCounts = computed<ReadonlyMap<string, IssueCount>>(() => {
     const counts = new Map<string, IssueCount>();
     for (const issue of this.allIssues()) {
@@ -461,7 +606,7 @@ export class ModelStep {
   /**
    * Dónde se edita el elemento de un problema.
    * @param issue problema del modelo
-   * @returns la superclase o entidad y la pestaña, o `undefined` si es del modelo en general
+   * @returns el elemento y la pestaña, o `undefined` si es del modelo en general
    */
   protected ownerOf(issue: ModelIssue): Owner | undefined {
     return issue.elementId === null ? undefined : this.owners().get(issue.elementId);
@@ -482,8 +627,8 @@ export class ModelStep {
   }
 
   /**
-   * Desde el diagrama: vuelve al editor con la entidad o superclase pulsada.
-   * @param elementId id interno de la entidad o superclase
+   * Desde el diagrama: vuelve al editor con la entidad, superclase o enum pulsado.
+   * @param elementId id interno del elemento
    */
   protected showElement(elementId: string): void {
     const owner = this.owners().get(elementId);
@@ -570,25 +715,52 @@ export class ModelStep {
     this.selectedTab.set(GENERAL_TAB);
   }
 
+  /** Agrega un enum sin valores y lo elige. */
+  protected newEnum(): void {
+    const modelEnum = addEnum(this.form());
+    this.pendingDelete.set(null);
+    this.select('enum', modelEnum.controls.id.value);
+    this.selectedTab.set(GENERAL_TAB);
+  }
+
   /**
    * Pide confirmación para borrar un elemento, explicando sus consecuencias.
+   * El DTO de error no se borra.
    * @param kind tipo de elemento
    * @param id id interno
    */
   protected askDelete(kind: SelectableKind, id: string): void {
-    const state = this.state();
     if (kind === 'entity') {
-      const entity = state?.entities.find((candidate) => candidate.id === id);
-      const count = relationsPointingTo(this.form(), id);
-      const detail =
-        count === 0
-          ? null
-          : count === 1
-            ? 'También se borrará 1 relación de otra entidad que apunta a ella.'
-            : `También se borrarán ${count} relaciones de otras entidades que apuntan a ella.`;
-      this.pendingDelete.set({ kind, id, label: `la entidad ${displayName(entity?.name ?? '')}`, detail });
-      return;
+      this.askDeleteEntity(id);
+    } else if (kind === 'superclass') {
+      this.askDeleteSuperclass(id);
+    } else if (kind === 'enum') {
+      this.askDeleteEnum(id);
     }
+  }
+
+  /**
+   * Pide confirmación para borrar una entidad, avisando las relaciones que se borran con ella.
+   * @param id id interno de la entidad
+   */
+  private askDeleteEntity(id: string): void {
+    const entity = this.state()?.entities.find((candidate) => candidate.id === id);
+    const count = relationsPointingTo(this.form(), id);
+    const detail =
+      count === 0
+        ? null
+        : count === 1
+          ? 'También se borrará 1 relación de otra entidad que apunta a ella.'
+          : `También se borrarán ${count} relaciones de otras entidades que apuntan a ella.`;
+    this.pendingDelete.set({ kind: 'entity', id, label: `la entidad ${displayName(entity?.name ?? '')}`, detail });
+  }
+
+  /**
+   * Pide confirmación para borrar una superclase, avisando de quién heredarán sus dependientes.
+   * @param id id interno de la superclase
+   */
+  private askDeleteSuperclass(id: string): void {
+    const state = this.state();
     const superclass = state?.superclasses.find((candidate) => candidate.id === id);
     const dependents =
       (state?.superclasses.filter((candidate) => candidate.parentId === id).length ?? 0)
@@ -600,7 +772,34 @@ export class ModelStep {
         : parent
           ? `Sus superclases hijas y sus entidades pasarán a heredar de ${displayName(parent.name)}.`
           : 'Sus superclases hijas y sus entidades quedarán sin superclase.';
-    this.pendingDelete.set({ kind, id, label: `la superclase ${displayName(superclass?.name ?? '')}`, detail });
+    this.pendingDelete.set({
+      kind: 'superclass',
+      id,
+      label: `la superclase ${displayName(superclass?.name ?? '')}`,
+      detail,
+    });
+  }
+
+  /**
+   * Pide confirmación para borrar un enum, nombrando los atributos que pasarán a `String`.
+   * @param id id interno del enum
+   */
+  private askDeleteEnum(id: string): void {
+    const modelEnum = this.state()?.enums.find((candidate) => candidate.id === id);
+    const users = attributesUsingEnum(this.form(), id);
+    const detail =
+      users.length === 0
+        ? null
+        : `${users.length === 1 ? 'Este atributo pasará' : 'Estos atributos pasarán'} a String: ${users.join(', ')}.`;
+    this.pendingDelete.set({ kind: 'enum', id, label: `el enum ${displayName(modelEnum?.name ?? '')}`, detail });
+  }
+
+  /**
+   * Tipo SQL que reciben los atributos de un enum borrado.
+   * @returns el predeterminado de `String` del motor de desarrollo, o `null` sin base de datos
+   */
+  private stringSqlType(): string | null {
+    return this.engine()?.sqlTypes?.find((row) => row.javaType === 'STRING' && row.defaultType)?.template ?? null;
   }
 
   /** Borra el elemento pendiente y, si estaba elegido, deja de elegirlo. */
@@ -611,8 +810,10 @@ export class ModelStep {
     }
     if (pending.kind === 'entity') {
       removeEntity(this.form(), pending.id);
-    } else {
+    } else if (pending.kind === 'superclass') {
       removeSuperclass(this.form(), pending.id);
+    } else if (pending.kind === 'enum') {
+      removeEnum(this.form(), pending.id, this.stringSqlType());
     }
     if (this.isSelected(pending.kind, pending.id)) {
       this.selected.set(null);

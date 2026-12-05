@@ -112,6 +112,13 @@ class ProjectControllerTest {
                 .replace("\"configFormat\": \"YAML\"}", "\"configFormat\": \"YAML\", " + extraOptions + "}");
     }
 
+    /** Proyecto sin base de datos con la forma de exponer las APIs y la pila indicadas. */
+    private static String withApiStyle(final String apiStyle, final boolean reactive) {
+        return projectJson("api-clientes", LAYERED, "null", "{}")
+                .replace("\"reactive\": false", "\"reactive\": " + reactive)
+                .replace("\"serverPort\": 8080}", "\"serverPort\": 8080, \"apiStyle\": \"" + apiStyle + "\"}");
+    }
+
     @Test
     @DisplayName("Devuelve el plan con paquete base, versión de Spring Boot, versiones y URL JDBC")
     void returnsThePlan() throws Exception {
@@ -369,5 +376,32 @@ class ProjectControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.dependencies[*].artifactId",
                         hasItems("spring-boot-starter-data-jpa", "spring-boot-starter-validation")));
+    }
+
+    // ── Forma de exponer las APIs ────────────────────────────────────
+
+    @Test
+    @DisplayName("Informa los grupos de Spring Web Services y de SpringDoc")
+    void returnsTheApiGroups() throws Exception {
+        mockMvc.perform(get("/api/v1/projects/api-groups"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.soapGroupId").value("spring-web-services"))
+                .andExpect(jsonPath("$.openApiGroupId").value("springdoc-openapi"));
+    }
+
+    @Test
+    @DisplayName("SOAP en un proyecto reactivo responde 400 nombrando Spring Web Services")
+    void soapInAReactiveProjectIsRejected() throws Exception {
+        plan(withApiStyle("SOAP", true))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail", containsString("Spring Web Services")));
+    }
+
+    @Test
+    @DisplayName("SOAP necesita el grupo de Spring Web Services en el catálogo")
+    void soapNeedsTheSpringWebServicesGroup() throws Exception {
+        plan(withApiStyle("REST_AND_SOAP", false))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail", containsString("app.api.soap-group")));
     }
 }

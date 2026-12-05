@@ -1,5 +1,8 @@
 package org.jers.apigenerator.core.project;
 
+import org.jers.apigenerator.core.architecture.ArchitectureSpec;
+import org.jers.apigenerator.core.architecture.ArchitectureStyle;
+import org.jers.apigenerator.core.architecture.ModuleLayout;
 import org.jers.apigenerator.core.catalog.Dependency;
 import org.jers.apigenerator.core.catalog.DependencyCatalog;
 import org.jers.apigenerator.core.catalog.DependencyCategory;
@@ -15,6 +18,7 @@ import org.jers.apigenerator.core.model.Entity;
 import org.jers.apigenerator.core.model.IdGeneration;
 import org.jers.apigenerator.core.model.IdPlacement;
 import org.jers.apigenerator.core.model.IdSettings;
+import org.jers.apigenerator.core.model.ModelIssue;
 import org.jers.apigenerator.core.model.ScalarType;
 import org.jers.apigenerator.core.model.Superclass;
 import org.jers.apigenerator.core.security.SecuritySelection;
@@ -72,6 +76,12 @@ class ProjectPlannerTest {
         return new ProjectSpec(ProjectFixtures.metadata(), ProjectFixtures.build(false), Set.of("spring-boot"),
                 database, null, Map.of(), ProjectFixtures.architecture(), ProjectFixtures.options(),
                 SecuritySelection.none(), model);
+    }
+
+    /** Proyecto con la arquitectura y el modelo indicados, sin base de datos. */
+    private static ProjectSpec architected(final ArchitectureSpec architecture, final DomainModel model) {
+        return new ProjectSpec(ProjectFixtures.metadata(), ProjectFixtures.build(false), Set.of("spring-boot"),
+                null, null, Map.of(), architecture, ProjectFixtures.options(), SecuritySelection.none(), model);
     }
 
     /** Proyecto con PostgreSQL de desarrollo, reactivo o no. */
@@ -455,5 +465,27 @@ class ProjectPlannerTest {
                 .isThrownBy(() -> planner.plan(spec))
                 .withMessageContaining("docker-compose")
                 .withMessageContaining("app.containers.docker-compose-group");
+    }
+
+    // ── Arquitectura ─────────────────────────────────────────────────
+
+    @Test
+    void theArchitectureWarningsEnterThePlanWithoutBlockingIt() {
+        ProjectSpec spec = architected(new ArchitectureSpec(ArchitectureStyle.HEXAGONAL, ModuleLayout.SINGLE_MODULE,
+                Set.of()), TestModels.clientsAndOrders());
+
+        ProjectPlan plan = planner.plan(spec);
+
+        assertThat(plan.architectureWarnings()).extracting(ModelIssue::message)
+                .singleElement().asString().startsWith("Hexagonal con 2 entidades");
+        assertThat(plan.dependencies()).isNotEmpty();
+    }
+
+    @Test
+    void aPackageByFeatureCrudHasNoArchitectureWarnings() {
+        ProjectSpec spec = architected(new ArchitectureSpec(ArchitectureStyle.PACKAGE_BY_FEATURE,
+                ModuleLayout.SINGLE_MODULE, Set.of()), TestModels.clientsAndOrders());
+
+        assertThat(planner.plan(spec).architectureWarnings()).isEmpty();
     }
 }

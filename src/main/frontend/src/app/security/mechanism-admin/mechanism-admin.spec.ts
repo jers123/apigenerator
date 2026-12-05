@@ -1,18 +1,20 @@
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
-import { MechanismAdmin } from "./mechanism-admin";
 import { SecurityMechanismDefinition } from "../security.models";
+import { MechanismAdmin } from "./mechanism-admin";
 
 describe('MechanismAdmin', () => {
   let http: HttpTestingController;
 
   const httpBasic: SecurityMechanismDefinition = {
     id: 'http-basic', name: 'HTTP Basic', description: 'Usuario y contraseña', role: 'API_AUTHENTICATION',
-    reactiveSupported: true, requiresIssuer: false, managesUsers: true, conflictsWith: [], dependencies: [],
+    reactiveSupported: true, requiresIssuer: false, managesUsers: true, soapSupported: true, conflictsWith: [],
+    dependencies: [],
   };
   const formLogin: SecurityMechanismDefinition = {
-    ...httpBasic, id: 'form-login', name: 'Formulario', role: 'BROWSER_LOGIN', conflictsWith: ['http-basic'],
+    ...httpBasic, id: 'form-login', name: 'Formulario', role: 'BROWSER_LOGIN', soapSupported: false,
+    conflictsWith: ['http-basic'],
     dependencies: [{ name: 'Thymeleaf Extras', groupId: 'org.thymeleaf.extras', artifactId: 'thymeleaf-extras-springsecurity6',
       version: null, kind: 'LIBRARY', mavenScope: 'COMPILE', gradleScope: 'IMPLEMENTATION', includedByDefault: true, reactive: false }],
   };
@@ -35,6 +37,8 @@ describe('MechanismAdmin', () => {
   const page = (fixture: { nativeElement: unknown }) => fixture.nativeElement as HTMLElement;
   const click = (fixture: { nativeElement: unknown }, testId: string) =>
     page(fixture).querySelector<HTMLElement>(`[data-testid="${testId}"]`)!.click();
+  const checkbox = (fixture: { nativeElement: unknown }, testId: string) =>
+    page(fixture).querySelector<HTMLInputElement>(`[data-testid="${testId}"] input[type="checkbox"]`)!;
 
   function flushVersions(): void {
     for (const call of http.match('/api/v1/versions')) {
@@ -89,6 +93,26 @@ describe('MechanismAdmin', () => {
     expect(page(fixture).querySelector('[data-testid="notice"]')?.textContent).toContain('guardado');
   });
 
+  it('muestra si el método sirve para SOAP y guarda el cambio', async () => {
+    const fixture = await render();
+    await open(fixture, 'http-basic');
+
+    expect(checkbox(fixture, 'mechanism-soap').checked).toBe(true);
+    expect(page(fixture).querySelector('[data-testid="soap-hint"]')?.textContent).toContain('solo SOAP');
+
+    checkbox(fixture, 'mechanism-soap').click();
+    await settle(1);
+    click(fixture, 'save');
+    await settle(1);
+
+    const call = http.expectOne(`${url}/http-basic`);
+    expect(call.request.body.soapSupported).toBe(false);
+    call.flush({ ...httpBasic, soapSupported: false });
+    await settle();
+    http.expectOne(url).flush([httpBasic, formLogin]);
+    await settle();
+  });
+
   it('un método sin dependencias propias se guarda y explica que le basta la base', async () => {
     const fixture = await render();
     await open(fixture, 'http-basic');
@@ -120,7 +144,7 @@ describe('MechanismAdmin', () => {
 
     const call = http.expectOne(url);
     expect(call.request.method).toBe('POST');
-    expect(call.request.body).toMatchObject({ id: 'csrf', name: 'CSRF', dependencies: [] });
+    expect(call.request.body).toMatchObject({ id: 'csrf', name: 'CSRF', soapSupported: true, dependencies: [] });
     call.flush({ ...httpBasic, id: 'csrf', name: 'CSRF' }, { status: 201, statusText: 'Created' });
     await settle();
     http.expectOne(url).flush([httpBasic, formLogin]);

@@ -6,10 +6,11 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
-import { addMissingParameters, issuerPreview, parameterForm, providerForm, ProviderForm, TemplateMismatch, toProviderDefinition } from './provider-form';
-import { HOSTING_LABELS, IdentityProviderDefinition, PROVIDER_HOSTINGS } from '../security.models';
-import { SecurityApi } from '../security-api';
 import { problemMessage } from '../../shared/problem-detail';
+import { RevealOn } from '../../shared/reveal-on';
+import { SecurityApi } from '../security-api';
+import { HOSTING_LABELS, IdentityProviderDefinition, PROVIDER_HOSTINGS } from '../security.models';
+import { addMissingParameters, issuerPreview, parameterForm, providerForm, ProviderForm, TemplateMismatch, toProviderDefinition } from './provider-form';
 
 /** Se está creando un proveedor nuevo. */
 interface CreatingProvider {
@@ -30,10 +31,11 @@ type Editing = CreatingProvider | EditingProvider;
 
 /**
  * Pestaña para administrar los proveedores de identidad externos: su URL de
- * emisor, los datos que piden y para qué sirven.
+ * emisor, los datos que piden y para qué sirven. La lista tiene su propio
+ * scroll y queda fija mientras se desplaza el detalle.
  */
 @Component({
-  imports: [ReactiveFormsModule, MatButtonModule, MatCheckboxModule, MatFormFieldModule, MatInputModule, MatSelectModule],
+  imports: [ReactiveFormsModule, MatButtonModule, MatCheckboxModule, MatFormFieldModule, MatInputModule, MatSelectModule, RevealOn],
   selector: 'app-provider-admin',
   styleUrls: ['../../shared/admin-layout.css', './provider-admin.css'],
   templateUrl: './provider-admin.html',

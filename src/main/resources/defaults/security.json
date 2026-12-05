@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "base": [
     { "name": "Spring Security", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security", "kind": "LIBRARY", "mavenScope": "COMPILE", "gradleScope": "IMPLEMENTATION", "includedByDefault": true },
     { "name": "Spring Security Test", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security-test", "kind": "LIBRARY", "mavenScope": "TEST", "gradleScope": "TEST_IMPLEMENTATION", "includedByDefault": true }
@@ -14,7 +14,8 @@
       "requiresIssuer": false,
       "managesUsers": true,
       "conflictsWith": [],
-      "dependencies": []
+      "dependencies": [],
+      "soapSupported": true
     },
     {
       "id": "api-key",
@@ -25,7 +26,8 @@
       "requiresIssuer": false,
       "managesUsers": false,
       "conflictsWith": [],
-      "dependencies": []
+      "dependencies": [],
+      "soapSupported": true
     },
     {
       "id": "jwt",
@@ -38,7 +40,8 @@
       "conflictsWith": [],
       "dependencies": [
         { "name": "Spring Security OAuth2 Resource Server", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security-oauth2-resource-server", "kind": "LIBRARY", "mavenScope": "COMPILE", "gradleScope": "IMPLEMENTATION", "includedByDefault": true }
-      ]
+      ],
+      "soapSupported": true
     },
     {
       "id": "oauth2-resource-server",
@@ -51,23 +54,25 @@
       "conflictsWith": [],
       "dependencies": [
         { "name": "Spring Security OAuth2 Resource Server", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security-oauth2-resource-server", "kind": "LIBRARY", "mavenScope": "COMPILE", "gradleScope": "IMPLEMENTATION", "includedByDefault": true }
-      ]
+      ],
+      "soapSupported": true
     },
     {
       "id": "form-login",
       "name": "Formulario con sesión",
-      "description": "Las personas inician sesión en una página de login; el servidor guarda la sesión.",
+      "description": "Las personas inician sesión en una página de login; el servidor guarda la sesión. Solo para la API REST y páginas web.",
       "role": "BROWSER_LOGIN",
       "reactiveSupported": true,
       "requiresIssuer": false,
       "managesUsers": true,
       "conflictsWith": [],
-      "dependencies": []
+      "dependencies": [],
+      "soapSupported": false
     },
     {
       "id": "oidc-login",
       "name": "OAuth2 / OIDC Login",
-      "description": "Las personas inician sesión con un proveedor de identidad o con el servidor de autorización propio.",
+      "description": "Las personas inician sesión con un proveedor de identidad o con el servidor de autorización propio. Solo para la API REST y páginas web.",
       "role": "BROWSER_LOGIN",
       "reactiveSupported": true,
       "requiresIssuer": true,
@@ -75,7 +80,8 @@
       "conflictsWith": [],
       "dependencies": [
         { "name": "Spring Security OAuth2 Client", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security-oauth2-client", "kind": "LIBRARY", "mavenScope": "COMPILE", "gradleScope": "IMPLEMENTATION", "includedByDefault": true }
-      ]
+      ],
+      "soapSupported": false
     },
     {
       "id": "method-security",
@@ -86,18 +92,20 @@
       "requiresIssuer": false,
       "managesUsers": false,
       "conflictsWith": [],
-      "dependencies": []
+      "dependencies": [],
+      "soapSupported": true
     },
     {
       "id": "cors",
       "name": "CORS",
-      "description": "Permite que un front en otro dominio (por ejemplo, Angular en otro puerto) llame a la API.",
+      "description": "Permite que un front en otro dominio (por ejemplo, Angular en otro puerto) llame a la API REST. Los clientes SOAP no son navegadores y no lo necesitan.",
       "role": "ADD_ON",
       "reactiveSupported": true,
       "requiresIssuer": false,
       "managesUsers": false,
       "conflictsWith": [],
-      "dependencies": []
+      "dependencies": [],
+      "soapSupported": false
     },
     {
       "id": "authorization-server",
@@ -110,7 +118,8 @@
       "conflictsWith": [],
       "dependencies": [
         { "name": "Spring Authorization Server", "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security-oauth2-authorization-server", "kind": "LIBRARY", "mavenScope": "COMPILE", "gradleScope": "IMPLEMENTATION", "includedByDefault": true }
-      ]
+      ],
+      "soapSupported": true
     }
   ]
 }

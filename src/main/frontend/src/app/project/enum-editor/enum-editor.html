@@ -1,0 +1,58 @@
+@let e = modelEnum().controls;
+@let list = rows();
+
+<div class="name">
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-label>Nombre</mat-label>
+    <input matInput [formControl]="e.name" placeholder="EstadoPedido" data-testid="enum-name" />
+  </mat-form-field>
+</div>
+<p class="hint">
+  Se genera con <code>&#64;Enumerated(EnumType.STRING)</code>: la columna guarda la constante y su longitud es la
+  de la constante más larga.
+</p>
+
+<h4 class="subtitle">Valores ({{ list.length }})</h4>
+
+@if (list.length > 0) {
+<div class="row header" aria-hidden="true">
+  <span>Constante</span>
+  <span>Etiqueta</span>
+  <span></span>
+</div>
+}
+
+@for (value of list; track value.controls.id.value; let i = $index) {
+@let v = value.controls;
+@let id = v.id.value;
+<div class="value" [class.has-errors]="hasErrors(id)" [attr.data-testid]="'enum-value-' + id">
+  <div class="row">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <input matInput [formControl]="v.name" (blur)="normalize(value)" placeholder="PENDIENTE_PAGO"
+        aria-label="Constante" [attr.data-testid]="'enum-value-name-' + id" />
+    </mat-form-field>
+
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <input matInput [formControl]="v.label" [placeholder]="placeholderOf(value)" aria-label="Etiqueta"
+        [attr.data-testid]="'enum-value-label-' + id" />
+    </mat-form-field>
+
+    <div class="row-actions">
+      <button matButton type="button" (click)="move(i, -1)" [disabled]="i === 0" aria-label="Subir"
+        [attr.data-testid]="'enum-value-up-' + id">↑</button>
+      <button matButton type="button" (click)="move(i, 1)" [disabled]="i === list.length - 1" aria-label="Bajar"
+        [attr.data-testid]="'enum-value-down-' + id">↓</button>
+      <button matButton type="button" class="delete" (click)="remove(i)" [attr.aria-label]="'Borrar ' + v.name.value"
+        [attr.data-testid]="'enum-value-delete-' + id">✕</button>
+    </div>
+  </div>
+
+  @for (issue of issuesOf(id); track $index) {
+  <p class="issue" [class.warning]="issue.severity === 'WARNING'">{{ issue.message }}</p>
+  }
+</div>
+} @empty {
+<p class="hint" data-testid="no-enum-values">Sin valores: agregue al menos uno.</p>
+}
+
+<button matButton type="button" (click)="add()" data-testid="add-enum-value">+ Valor</button>

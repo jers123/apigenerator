@@ -1,5 +1,6 @@
 package org.jers.apigenerator.core.project;
 
+import org.jers.apigenerator.core.architecture.ArchitectureAdvisor;
 import org.jers.apigenerator.core.catalog.Dependency;
 import org.jers.apigenerator.core.catalog.DependencyCatalog;
 import org.jers.apigenerator.core.catalog.DependencyCategory;
@@ -35,8 +36,9 @@ import java.util.stream.Stream;
 
 /**
  * Convierte lo que pidió el usuario en el plan del proyecto: aplica las
- * reglas de selección, de seguridad, del modelo y de los contenedores, y
- * decide la versión final de cada dependencia.
+ * reglas de selección, de seguridad, del modelo, de los contenedores, de
+ * las pruebas y de la forma de exponer las APIs, y decide la versión final
+ * de cada dependencia.
  *
  * <ul>
  *   <li>La versión de Spring Boot es la del parent: la elegida o la del catálogo.</li>
@@ -62,6 +64,14 @@ import java.util.stream.Stream;
  *   <li>Con Docker o Podman entran solos Docker Compose Support, si la base de
  *       desarrollo tiene servidor, y Testcontainers con el módulo del motor,
  *       si la base de pruebas tiene servidor y módulo.</li>
+ *   <li>El estilo de las pruebas agrega solo JUnit Platform Suite y JaCoCo,
+ *       si se eligen; la zona horaria necesita Spring Boot 4.2 y la versión
+ *       elegida de JaCoCo debe soportar la versión de Java.</li>
+ *   <li>Con API SOAP entra solo Spring Web Services; sin API REST no se
+ *       pueden elegir SpringDoc ni los métodos de seguridad que solo sirven
+ *       a REST.</li>
+ *   <li>Las combinaciones tóxicas de arquitectura y un estilo centrado en el
+ *       dominio para muy pocas entidades quedan en el plan como avisos.</li>
  * </ul>
  *
  * <p>No tiene estado mutable: una misma instancia puede atender peticiones
@@ -93,8 +103,57 @@ public final class ProjectPlanner {
     /** Grupos que los contenedores agregan solos. */
     private final ContainerDependencyGroups containerGroups;
 
+    /** Grupos que el estilo de las pruebas agrega solo. */
+    private final TestDependencyGroups testGroups;
+
+    /** Grupos que dependen de la forma de exponer las APIs. */
+    private final ApiDependencyGroups apiGroups;
+
     /**
      * Crea un planificador para unos catálogos.
+     *
+     * @param catalog         catálogo de dependencias vigente
+     * @param securityCatalog catálogo de seguridad vigente
+     * @param providers       catálogo de proveedores de identidad vigente
+     * @param modelGroups     grupos que el modelo agrega solo
+     * @param containerGroups grupos que los contenedores agregan solos
+     * @param testGroups      grupos que el estilo de las pruebas agrega solo
+     * @param apiGroups       grupos que dependen de la forma de exponer las APIs
+     * @throws NullPointerException si algún argumento es {@code null}
+     */
+    public ProjectPlanner(final DependencyCatalog catalog, final SecurityCatalog securityCatalog,
+                          final IdentityProviderCatalog providers, final ModelDependencyGroups modelGroups,
+                          final ContainerDependencyGroups containerGroups, final TestDependencyGroups testGroups,
+                          final ApiDependencyGroups apiGroups) {
+        this.catalog = Objects.requireNonNull(catalog, "catalog es obligatorio");
+        this.securityCatalog = Objects.requireNonNull(securityCatalog, "securityCatalog es obligatorio");
+        this.securityResolver = new SecurityResolver(securityCatalog, providers);
+        this.modelGroups = Objects.requireNonNull(modelGroups, "modelGroups es obligatorio");
+        this.containerGroups = Objects.requireNonNull(containerGroups, "containerGroups es obligatorio");
+        this.testGroups = Objects.requireNonNull(testGroups, "testGroups es obligatorio");
+        this.apiGroups = Objects.requireNonNull(apiGroups, "apiGroups es obligatorio");
+    }
+
+    /**
+     * Crea un planificador con los grupos de la API de fábrica.
+     *
+     * @param catalog         catálogo de dependencias vigente
+     * @param securityCatalog catálogo de seguridad vigente
+     * @param providers       catálogo de proveedores de identidad vigente
+     * @param modelGroups     grupos que el modelo agrega solo
+     * @param containerGroups grupos que los contenedores agregan solos
+     * @param testGroups      grupos que el estilo de las pruebas agrega solo
+     * @throws NullPointerException si algún argumento es {@code null}
+     */
+    public ProjectPlanner(final DependencyCatalog catalog, final SecurityCatalog securityCatalog,
+                          final IdentityProviderCatalog providers, final ModelDependencyGroups modelGroups,
+                          final ContainerDependencyGroups containerGroups, final TestDependencyGroups testGroups) {
+        this(catalog, securityCatalog, providers, modelGroups, containerGroups, testGroups,
+                ApiDependencyGroups.defaults());
+    }
+
+    /**
+     * Crea un planificador con los grupos de pruebas y de la API de fábrica.
      *
      * @param catalog         catálogo de dependencias vigente
      * @param securityCatalog catálogo de seguridad vigente
@@ -106,15 +165,13 @@ public final class ProjectPlanner {
     public ProjectPlanner(final DependencyCatalog catalog, final SecurityCatalog securityCatalog,
                           final IdentityProviderCatalog providers, final ModelDependencyGroups modelGroups,
                           final ContainerDependencyGroups containerGroups) {
-        this.catalog = Objects.requireNonNull(catalog, "catalog es obligatorio");
-        this.securityCatalog = Objects.requireNonNull(securityCatalog, "securityCatalog es obligatorio");
-        this.securityResolver = new SecurityResolver(securityCatalog, providers);
-        this.modelGroups = Objects.requireNonNull(modelGroups, "modelGroups es obligatorio");
-        this.containerGroups = Objects.requireNonNull(containerGroups, "containerGroups es obligatorio");
+        this(catalog, securityCatalog, providers, modelGroups, containerGroups, TestDependencyGroups.defaults(),
+                ApiDependencyGroups.defaults());
     }
 
     /**
-     * Crea un planificador con los grupos de contenedores de fábrica.
+     * Crea un planificador con los grupos de contenedores, de pruebas y de la
+     * API de fábrica.
      *
      * @param catalog         catálogo de dependencias vigente
      * @param securityCatalog catálogo de seguridad vigente
@@ -124,11 +181,12 @@ public final class ProjectPlanner {
      */
     public ProjectPlanner(final DependencyCatalog catalog, final SecurityCatalog securityCatalog,
                           final IdentityProviderCatalog providers, final ModelDependencyGroups modelGroups) {
-        this(catalog, securityCatalog, providers, modelGroups, ContainerDependencyGroups.defaults());
+        this(catalog, securityCatalog, providers, modelGroups, ContainerDependencyGroups.defaults(),
+                TestDependencyGroups.defaults(), ApiDependencyGroups.defaults());
     }
 
     /**
-     * Crea un planificador con los grupos del modelo y de contenedores de fábrica.
+     * Crea un planificador con todos los grupos automáticos de fábrica.
      *
      * @param catalog         catálogo de dependencias vigente
      * @param securityCatalog catálogo de seguridad vigente
@@ -138,15 +196,15 @@ public final class ProjectPlanner {
     public ProjectPlanner(final DependencyCatalog catalog, final SecurityCatalog securityCatalog,
                           final IdentityProviderCatalog providers) {
         this(catalog, securityCatalog, providers, ModelDependencyGroups.defaults(),
-                ContainerDependencyGroups.defaults());
+                ContainerDependencyGroups.defaults(), TestDependencyGroups.defaults(), ApiDependencyGroups.defaults());
     }
 
     /**
      * Calcula el plan de un proyecto.
      *
      * @param spec proyecto pedido por el usuario
-     * @return plan con las dependencias finales, sus versiones, la seguridad
-     *         y los ajustes de tipos de la base de pruebas
+     * @return plan con las dependencias finales, sus versiones, la seguridad,
+     *         los ajustes de tipos de la base de pruebas y los avisos de arquitectura
      * @throws org.jers.apigenerator.core.selection.UnknownDependencyGroupException
      *                                   si se pide un grupo inexistente
      * @throws DomainValidationException si una versión no se puede aplicar, el
@@ -154,8 +212,11 @@ public final class ProjectPlanner {
      *                                   se eligió un grupo no permitido, un
      *                                   driver no sirve para el proyecto, la
      *                                   seguridad no cumple sus reglas, el
-     *                                   modelo o sus tipos SQL tienen errores
-     *                                   o falta un grupo automático en el catálogo
+     *                                   modelo o sus tipos SQL tienen errores,
+     *                                   falta un grupo automático en el catálogo,
+     *                                   una herramienta de pruebas no sirve
+     *                                   para las versiones elegidas o un grupo
+     *                                   no sirve para la forma de exponer las APIs
      */
     public ProjectPlan plan(final ProjectSpec spec) {
         rejectModelErrors(MODEL_VALIDATOR.validate(spec.model()).errors(), "El modelo tiene ");
@@ -164,15 +225,19 @@ public final class ProjectPlanner {
         rejectModelErrors(sqlTypes.errors(), "Los tipos SQL del modelo tienen ");
         rejectSequencesWithoutSupport(spec);
         rejectDriversThatDoNotFit(spec);
+        apiGroups.requireFits(spec.build().apiStyle(), spec.dependencyGroupIds());
         Set<String> automatic = new LinkedHashSet<>(groupsRequiredByModel(spec));
         automatic.addAll(groupsRequiredByContainers(spec));
+        automatic.addAll(groupsRequiredByTests(spec));
+        automatic.addAll(groupsRequiredByApi(spec));
         requireGroupsInCatalog(automatic);
 
         ResolvedSelection selection = new DependencySelector(catalog).select(withGroups(spec, automatic));
         rejectDatabaseGroupsChosenDirectly(spec);
         rejectGroupsThatNeedADatabase(spec);
         rejectGroupsWithSecurityArtifacts(selection.groups());
-        ResolvedSecurity security = securityResolver.resolve(spec.security(), spec.build().reactive());
+        ResolvedSecurity security = securityResolver.resolve(spec.security(), spec.build().reactive(),
+                spec.build().apiStyle().rest());
 
         List<Dependency> dependencies = Stream.of(
                         selection.dependencies().stream(),
@@ -187,7 +252,11 @@ public final class ProjectPlanner {
         List<PlannedDependency> planned = dependencies.stream()
                 .map(dependency -> new PlannedDependency(dependency, versionOf(dependency, overrides)))
                 .toList();
-        return new ProjectPlan(spec, springBootVersion(planned), planned, security, sqlTypes.testChanges());
+        String springBootVersion = springBootVersion(planned);
+        TestToolVersions.requireFits(spec.options().testStyle(), springBootVersion, spec.build().javaVersion(),
+                planned);
+        return new ProjectPlan(spec, springBootVersion, planned, security, sqlTypes.testChanges(),
+                ArchitectureAdvisor.check(spec.architecture(), spec.model()));
     }
 
     /**
@@ -223,6 +292,26 @@ public final class ProjectPlanner {
             ids.add(containerGroups.testcontainersGroupId());
         }
         return ids;
+    }
+
+    /**
+     * Grupos que el estilo de las pruebas agrega solo al proyecto.
+     *
+     * @param spec proyecto pedido
+     * @return ids de los grupos, en orden: suite y cobertura
+     */
+    public Set<String> groupsRequiredByTests(final ProjectSpec spec) {
+        return testGroups.requiredBy(spec.options().testStyle());
+    }
+
+    /**
+     * Grupos que la forma de exponer las APIs agrega sola al proyecto.
+     *
+     * @param spec proyecto pedido
+     * @return el de Spring Web Services si hay API SOAP; si no, ninguno
+     */
+    public Set<String> groupsRequiredByApi(final ProjectSpec spec) {
+        return apiGroups.requiredBy(spec.build().apiStyle());
     }
 
     /**
@@ -336,7 +425,8 @@ public final class ProjectPlanner {
     /**
      * Verifica que los grupos que se agregan solos existan en el catálogo.
      *
-     * @param groupIds grupos requeridos por el modelo y los contenedores
+     * @param groupIds grupos requeridos por el modelo, los contenedores, las
+     *                 pruebas y la forma de exponer las APIs
      * @throws DomainValidationException nombrando el grupo y la propiedad que lo configura
      */
     private void requireGroupsInCatalog(final Set<String> groupIds) {
@@ -364,14 +454,23 @@ public final class ProjectPlanner {
         if (id.equals(containerGroups.dockerComposeGroupId())) {
             return "app.containers.docker-compose-group";
         }
-        return "app.containers.testcontainers-group";
+        if (id.equals(containerGroups.testcontainersGroupId())) {
+            return "app.containers.testcontainers-group";
+        }
+        if (id.equals(testGroups.suiteGroupId())) {
+            return "app.tests.suite-group";
+        }
+        if (id.equals(apiGroups.soapGroupId())) {
+            return "app.api.soap-group";
+        }
+        return "app.tests.coverage-group";
     }
 
     /**
      * Petición de selección del proyecto con los grupos automáticos agregados.
      *
      * @param spec  proyecto pedido
-     * @param extra grupos que agregan el modelo y los contenedores
+     * @param extra grupos que agregan el modelo, los contenedores, las pruebas y la API
      * @return petición para el selector
      */
     private static SelectionRequest withGroups(final ProjectSpec spec, final Set<String> extra) {

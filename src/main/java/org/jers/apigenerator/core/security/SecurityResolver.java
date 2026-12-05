@@ -20,6 +20,8 @@ import java.util.stream.Stream;
  *   <li>Los métodos elegidos no pueden chocar entre sí.</li>
  *   <li>En un proyecto reactivo todo método elegido, y el servidor propio,
  *       debe funcionar en reactivo.</li>
+ *   <li>Sin API REST, es decir con solo SOAP, todo método elegido debe
+ *       servir para SOAP.</li>
  *   <li>El emisor es obligatorio si algún método lo necesita y se rechaza
  *       si ninguno lo usa.</li>
  *   <li>Un proveedor debe servir para lo que se usa (API o login) y recibir
@@ -55,15 +57,29 @@ public final class SecurityResolver {
     }
 
     /**
-     * Valida la selección y la resuelve contra los catálogos.
+     * Valida la selección de un proyecto con API REST y la resuelve contra los catálogos.
      *
      * @param selection seguridad pedida por el usuario
      * @param reactive  si el proyecto es reactivo
      * @return seguridad resuelta, con la base del catálogo
+     * @throws DomainValidationException si no se cumple alguna regla
+     */
+    public ResolvedSecurity resolve(final SecuritySelection selection, final boolean reactive) {
+        return resolve(selection, reactive, true);
+    }
+
+    /**
+     * Valida la selección y la resuelve contra los catálogos.
+     *
+     * @param selection seguridad pedida por el usuario
+     * @param reactive  si el proyecto es reactivo
+     * @param restApi   si el proyecto tiene API REST; {@code false} cuando solo tiene SOAP
+     * @return seguridad resuelta, con la base del catálogo
      * @throws DomainValidationException si no se cumple alguna regla; el
      *                                   mensaje nombra los métodos o datos implicados
      */
-    public ResolvedSecurity resolve(final SecuritySelection selection, final boolean reactive) {
+    public ResolvedSecurity resolve(final SecuritySelection selection, final boolean reactive,
+                                    final boolean restApi) {
         Objects.requireNonNull(selection, "selection es obligatoria");
         SecurityMechanism api = chosen(selection.apiAuthenticationId(), SecurityRole.API_AUTHENTICATION);
         SecurityMechanism login = chosen(selection.browserLoginId(), SecurityRole.BROWSER_LOGIN);
@@ -76,6 +92,7 @@ public final class SecurityResolver {
         chosen.addAll(addOns);
         rejectConflicts(chosen);
         rejectNonReactive(chosen, reactive);
+        rejectRestOnly(chosen, restApi);
 
         List<SecurityMechanism> needingIssuer = chosen.stream().filter(SecurityMechanism::requiresIssuer).toList();
         TokenIssuer issuer = selection.issuer();
@@ -168,6 +185,25 @@ public final class SecurityResolver {
         if (!servletOnly.isEmpty()) {
             throw new DomainValidationException("Estos métodos no funcionan en un proyecto reactivo: "
                     + names(servletOnly));
+        }
+    }
+
+    /**
+     * Rechaza los métodos que solo sirven a la API REST cuando el proyecto
+     * solo tiene SOAP.
+     *
+     * @param chosen  métodos elegidos
+     * @param restApi si el proyecto tiene API REST
+     * @throws DomainValidationException si alguno no sirve para SOAP; el mensaje los nombra
+     */
+    private static void rejectRestOnly(final List<SecurityMechanism> chosen, final boolean restApi) {
+        if (restApi) {
+            return;
+        }
+        List<SecurityMechanism> restOnly = chosen.stream().filter(m -> !m.soapSupported()).toList();
+        if (!restOnly.isEmpty()) {
+            throw new DomainValidationException("Estos métodos solo sirven para la API REST, y el proyecto solo "
+                    + "tiene SOAP: " + names(restOnly) + "; quítelos o elija «REST y SOAP» en el paso Proyecto");
         }
     }
 

@@ -1,17 +1,19 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, linkedSignal, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, linkedSignal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
-import { DependenciesForm } from '../project-form';
-import { ContainerDependencyGroups } from '../project.models';
-import { BuildTool, Dependency, DependencyCategory, DependencyDefinition, DependencyGroup, ResolveRequest } from '../../catalog/catalog.models';
 import { CatalogApi } from '../../catalog/catalog-api';
+import { BuildTool, Dependency, DependencyCategory, DependencyDefinition, DependencyGroup, ResolveRequest } from '../../catalog/catalog.models';
 import { ChosenSecurityMechanism } from '../../security/security.models';
 import { problemMessage } from '../../shared/problem-detail';
-import { ArtifactCoordinates, ArtifactVersions, coordinatesKey, sameArtifacts } from '../../version/version.models';
 import { VersionApi } from '../../version/version-api';
+import { ArtifactCoordinates, ArtifactVersions, coordinatesKey, sameArtifacts } from '../../version/version.models';
+import { DEFAULT_API_STYLE, hasRestApi, hasSoapApi } from '../api-style';
+import { DependenciesForm } from '../project-form';
+import { ApiDependencyGroups, ApiStyle, ContainerDependencyGroups, TestDependencyGroups, TestFeature } from '../project.models';
+import { testFeatureOption } from '../test-style';
 
 /** Grupos de una misma categoría, tal como se muestran en pantalla. */
 interface CategorySection {
@@ -42,12 +44,16 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
  *
  * Los drivers los decide el paso "Bases de datos", las librerías de
  * seguridad el paso "Seguridad", los grupos de persistencia y validación el
- * paso "Modelo" y los de contenedores el contenedor elegido en "Proyecto":
- * aquí se muestran bloqueados y no se guardan en el formulario. Los grupos
- * de contenedores siempre están bloqueados y se marcan cuando aplican, igual
- * que Spring Security. Sin base de desarrollo, los grupos que la necesitan
- * quedan bloqueados. Si el formulario viene de un borrador, arranca con sus
- * grupos y versiones en lugar de los del catálogo.
+ * paso "Modelo", los de contenedores el contenedor elegido en "Proyecto" y
+ * los de suite y cobertura el estilo de las pruebas en "Opciones": aquí se
+ * muestran bloqueados y no se guardan en el formulario. Los grupos de
+ * contenedores y de pruebas siempre están bloqueados y se marcan cuando
+ * aplican, igual que Spring Security. Spring Web Services también está
+ * siempre bloqueado y se marca con una API SOAP; SpringDoc se bloquea si el
+ * proyecto solo tiene SOAP y, con REST y SOAP, aclara que documenta solo la
+ * API REST. Sin base de desarrollo, los grupos que la necesitan quedan
+ * bloqueados. Si el formulario viene de un borrador,
+ * arranca con sus grupos y versiones en lugar de los del catálogo.
  */
 @Component({
   imports: [MatCheckboxModule, MatFormFieldModule, MatProgressBarModule, MatSelectModule],
@@ -92,6 +98,18 @@ export class DependencyStep {
 
   /** Módulo de Testcontainers del motor de pruebas, o `null`. */
   readonly testcontainersModule = input<string | null>(null);
+
+  /** Ids de los grupos de suite y de cobertura, o `null` mientras no llegan. */
+  readonly testGroups = input<TestDependencyGroups | null>(null);
+
+  /** Grupos de las pruebas que entran por el estilo elegido. */
+  readonly testGroupIds = input<readonly string[]>([]);
+
+  /** Ids de los grupos de Spring Web Services y de SpringDoc, o `null` mientras no llegan. */
+  readonly apiGroups = input<ApiDependencyGroups | null>(null);
+
+  /** Forma de exponer las APIs elegida en el paso "Proyecto". */
+  readonly apiStyle = input<ApiStyle>(DEFAULT_API_STYLE);
 
   /** Cliente de la API del catálogo. */
   private readonly catalogApi = inject(CatalogApi);
@@ -141,9 +159,24 @@ export class DependencyStep {
     { equal: sameIds },
   );
 
-  /** Grupos que entran solos: drivers, grupos del modelo y de contenedores, sin repetir y ordenados. */
+  /** Grupo de Spring Web Services si el proyecto tiene API SOAP; si no, ninguno. */
+  private readonly apiGroupIds = computed<readonly string[]>(
+    () => {
+      const groups = this.apiGroups();
+      return groups !== null && hasSoapApi(this.apiStyle()) ? [groups.soapGroupId] : [];
+    },
+    { equal: sameIds },
+  );
+
+  /**
+   * Grupos que entran solos: drivers y grupos del modelo, de contenedores, de
+   * pruebas y de la API, sin repetir y ordenados.
+   */
   private readonly includedGroupIds = computed<readonly string[]>(
-    () => [...new Set([...this.driverGroupIds(), ...this.modelGroupIds(), ...this.containerGroupIds()])].sort(),
+    () => [...new Set([
+      ...this.driverGroupIds(), ...this.modelGroupIds(), ...this.containerGroupIds(), ...this.testGroupIds(),
+      ...this.apiGroupIds(),
+    ])].sort(),
     { equal: sameIds },
   );
 
@@ -308,6 +341,34 @@ export class DependencyStep {
   }
 
   /**
+   * Indica si un grupo es de los que agrega el estilo de las pruebas.
+   * @param group grupo del catálogo
+   * @returns `true` para la suite y la cobertura, apliquen o no
+   */
+  private isTestGroup(group: DependencyGroup): boolean {
+    const groups = this.testGroups();
+    return groups !== null && (group.id === groups.suiteGroupId || group.id === groups.coverageGroupId);
+  }
+
+  /**
+   * Indica si un grupo es el de Spring Web Services.
+   * @param group grupo del catálogo
+   * @returns `true` si es el grupo que agrega la API SOAP, aplique o no
+   */
+  private isSoapGroup(group: DependencyGroup): boolean {
+    return group.id === this.apiGroups()?.soapGroupId;
+  }
+
+  /**
+   * Indica si un grupo es el de SpringDoc OpenAPI.
+   * @param group grupo del catálogo
+   * @returns `true` si es el grupo que documenta la API REST
+   */
+  private isOpenApiGroup(group: DependencyGroup): boolean {
+    return group.id === this.apiGroups()?.openApiGroupId;
+  }
+
+  /**
    * Indica si un grupo trae alguna librería del catálogo de seguridad.
    * @param group grupo del catálogo
    * @returns `true` si alguno de sus artefactos es de seguridad
@@ -320,14 +381,18 @@ export class DependencyStep {
   /**
    * Indica si la casilla de un grupo está bloqueada.
    * @param group grupo del catálogo
-   * @returns `true` para los de base de datos, de contenedores, del modelo,
-   *   los que traen librerías de seguridad y, sin base de desarrollo, los
-   *   que la necesitan
+   * @returns `true` para los de base de datos, de contenedores, de pruebas,
+   *   Spring Web Services, SpringDoc sin API REST, los del modelo, los que
+   *   traen librerías de seguridad y, sin base de desarrollo, los que la
+   *   necesitan
    */
   protected isLocked(group: DependencyGroup): boolean {
     return (
       group.category === 'DATABASE' ||
       this.isContainerGroup(group) ||
+      this.isTestGroup(group) ||
+      this.isSoapGroup(group) ||
+      (this.isOpenApiGroup(group) && !hasRestApi(this.apiStyle())) ||
       this.isModelGroup(group) ||
       this.hasSecurityArtifacts(group) ||
       (group.requiresDatabase && !this.hasDatabase())
@@ -338,8 +403,8 @@ export class DependencyStep {
    * Indica si un grupo entra en el proyecto.
    * @param group grupo del catálogo
    * @returns los drivers, si son de una base elegida; los de contenedores,
-   *   si aplican; los del modelo, siempre; los demás, si están marcados y
-   *   no bloqueados
+   *   de pruebas y Spring Web Services, si aplican; los del modelo, siempre;
+   *   los demás, si están marcados y no bloqueados
    */
   protected isChecked(group: DependencyGroup): boolean {
     if (group.category === 'DATABASE') {
@@ -347,6 +412,12 @@ export class DependencyStep {
     }
     if (this.isContainerGroup(group)) {
       return this.containerGroupIds().includes(group.id);
+    }
+    if (this.isTestGroup(group)) {
+      return this.testGroupIds().includes(group.id);
+    }
+    if (this.isSoapGroup(group)) {
+      return this.apiGroupIds().includes(group.id);
     }
     if (this.isModelGroup(group)) {
       return true;
@@ -368,6 +439,18 @@ export class DependencyStep {
     if (this.isContainerGroup(group)) {
       return this.containerReason(group);
     }
+    if (this.isTestGroup(group)) {
+      return this.testReason(group);
+    }
+    if (this.isSoapGroup(group)) {
+      return this.apiGroupIds().includes(group.id)
+        ? 'Incluido por la API SOAP elegida en «Proyecto»: publica los endpoints y el WSDL.'
+        : 'Se agrega al elegir SOAP o «REST y SOAP» en «Proyecto».';
+    }
+    if (this.isOpenApiGroup(group) && !hasRestApi(this.apiStyle())) {
+      return 'Documenta solo la API REST, y el proyecto solo tiene SOAP, que se describe con su WSDL: '
+        + 'elige «REST y SOAP» en «Proyecto» para usarlo.';
+    }
     if (this.isModelGroup(group)) {
       return 'Incluido por el modelo: lo necesitan sus entidades o sus validaciones.';
     }
@@ -375,6 +458,19 @@ export class DependencyStep {
       return 'Trae librerías de seguridad: se eligen en «Seguridad».';
     }
     return group.requiresDatabase && !this.hasDatabase() ? 'Necesita una base de datos de desarrollo.' : null;
+  }
+
+  /**
+   * Aclaración de un grupo que se puede elegir pero sirve solo a una parte
+   * del proyecto.
+   * @param group grupo del catálogo
+   * @returns con REST y SOAP, que SpringDoc documenta solo la API REST; si
+   *   no, `null`
+   */
+  protected groupNote(group: DependencyGroup): string | null {
+    return this.isOpenApiGroup(group) && this.apiStyle() === 'REST_AND_SOAP'
+      ? 'Solo para la API REST: la API SOAP se describe con su WSDL.'
+      : null;
   }
 
   /**
@@ -395,6 +491,20 @@ export class DependencyStep {
     const module = this.testcontainersModule();
     return 'Incluido por Docker o Podman: las pruebas de integración levantan la base de pruebas en un contenedor'
       + (module ? `; agrega también ${module}.` : '.');
+  }
+
+  /**
+   * Motivo de un grupo de las pruebas, según aplique o no, con el nombre de
+   * la opción que lo agrega.
+   * @param group grupo de la suite o de la cobertura
+   * @returns la explicación
+   */
+  private testReason(group: DependencyGroup): string {
+    const feature: TestFeature = group.id === this.testGroups()?.suiteGroupId ? 'SUITE' : 'COVERAGE';
+    const label = testFeatureOption(feature).label;
+    return this.testGroupIds().includes(group.id)
+      ? `Incluido por «${label}» en «Estilo de las pruebas», en Opciones.`
+      : `Se agrega al marcar «${label}» en «Estilo de las pruebas», en Opciones, con las pruebas activadas.`;
   }
 
   /**

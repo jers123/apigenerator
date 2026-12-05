@@ -27,6 +27,8 @@ import java.util.Set;
  * @param managesUsers      si el proyecto debe guardar usuarios: en memoria o
  *                          en base de datos
  * @param conflictsWith     ids de los métodos con los que no se puede combinar
+ * @param soapSupported     si sirve para una API SOAP; los que no, solo se
+ *                          pueden elegir si el proyecto tiene API REST
  */
 public record SecurityMechanism(
         String id,
@@ -37,7 +39,8 @@ public record SecurityMechanism(
         boolean reactiveSupported,
         boolean requiresIssuer,
         boolean managesUsers,
-        Set<String> conflictsWith) {
+        Set<String> conflictsWith,
+        boolean soapSupported) {
 
     /**
      * Valida el método y protege sus colecciones.
@@ -64,6 +67,29 @@ public record SecurityMechanism(
     }
 
     /**
+     * Crea un método que sirve para SOAP según su tipo: todos menos el inicio
+     * de sesión en navegador. Mantiene compatibles los usos anteriores al
+     * campo {@code soapSupported}.
+     *
+     * @param id                identificador estable
+     * @param name              nombre visible
+     * @param description       explicación breve
+     * @param role              para qué sirve
+     * @param dependencies      artefactos propios
+     * @param reactiveSupported si funciona en reactivo
+     * @param requiresIssuer    si necesita emisor de tokens
+     * @param managesUsers      si el proyecto debe guardar usuarios
+     * @param conflictsWith     ids de los métodos con los que choca
+     */
+    public SecurityMechanism(final String id, final String name, final String description, final SecurityRole role,
+                             final List<Dependency> dependencies, final boolean reactiveSupported,
+                             final boolean requiresIssuer, final boolean managesUsers,
+                             final Set<String> conflictsWith) {
+        this(id, name, description, role, dependencies, reactiveSupported, requiresIssuer, managesUsers,
+                conflictsWith, role != null && role.soapByDefault());
+    }
+
+    /**
      * Copia del método con otras dependencias propias.
      *
      * @param newDependencies nuevas dependencias propias
@@ -71,6 +97,17 @@ public record SecurityMechanism(
      */
     public SecurityMechanism withDependencies(final List<Dependency> newDependencies) {
         return new SecurityMechanism(id, name, description, role, newDependencies, reactiveSupported,
-                requiresIssuer, managesUsers, conflictsWith);
+                requiresIssuer, managesUsers, conflictsWith, soapSupported);
+    }
+
+    /**
+     * Copia del método que sirve o no para SOAP.
+     *
+     * @param soap si sirve para una API SOAP
+     * @return método igual en todo lo demás
+     */
+    public SecurityMechanism withSoapSupported(final boolean soap) {
+        return new SecurityMechanism(id, name, description, role, dependencies, reactiveSupported,
+                requiresIssuer, managesUsers, conflictsWith, soap);
     }
 }

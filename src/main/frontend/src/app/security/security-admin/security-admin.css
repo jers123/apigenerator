@@ -2,6 +2,11 @@
   display: block;
 }
 
+/*
+ * Las listas de las pestañas descuentan de su alto la barra de pestañas y
+ * este margen, para caber en la pantalla sin desplazar la página.
+ */
 .tab-body {
+  --admin-list-offset: 60px;
   padding-top: 12px;
 }

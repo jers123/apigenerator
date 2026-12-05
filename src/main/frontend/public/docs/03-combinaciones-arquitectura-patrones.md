@@ -1,6 +1,9 @@
 # Combinaciones de arquitecturas y patrones
 
-> Documento 3 de 3. Compañeros: `01-arquitecturas-de-software.md` y `02-patrones-de-diseno.md`.
+<!-- resumen: Qué patrón encaja con qué arquitectura, las combinaciones canónicas y las tóxicas, y cómo se aplica todo a un generador de APIs. -->
+<!-- categoría: Arquitectura y patrones -->
+
+> Documento 3 de 3. Compañeros: [01-arquitecturas-de-software.md](01-arquitecturas-de-software.md) y [02-patrones-de-diseno.md](02-patrones-de-diseno.md).
 > Código en inglés por convención; el resto en español.
 
 ---
@@ -714,13 +717,13 @@ Procedimiento:
 
 ## 7. Aplicación a un generador de API REST
 
-Esta sección es específica para un generador de proyectos Spring Boot con interfaz Swing. Hay **dos problemas de arquitectura distintos**, y confundirlos es la causa de la mayoría de los enredos en este tipo de herramienta.
+Esta sección es específica para un generador de proyectos Spring Boot como este: una interfaz web en Angular que usa una API REST de Spring Boot (la primera versión era una aplicación Swing; la arquitectura recomendada es la misma y solo cambia el adaptador de entrada). Hay **dos problemas de arquitectura distintos**, y confundirlos es la causa de la mayoría de los enredos en este tipo de herramienta.
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │ PROBLEMA A — la arquitectura DEL generador                  │
-│ Swing + motor de generación + plantillas + catálogo de      │
-│ dependencias + actualización online de versiones            │
+│ UI Angular + API REST + motor de generación +               │
+│ plantillas + catálogo de dependencias + versiones online    │
 └─────────────────────────────────────────────────────────────┘
                               │ produce
                               ▼
@@ -785,7 +788,7 @@ public record ProjectBlueprint(
         List<EntitySpec> entities) {}
 ```
 
-**La prueba para decidir:** si cambiaras el generador de Swing a web, o de Maven a Gradle, ¿este enum cambiaría? Si la respuesta es no y describe el *output*, es metamodelo. Si describe cómo se organiza el propio generador, es dominio propio.
+**La prueba para decidir:** si cambiaras la interfaz del generador (de Swing a web, como ya ocurrió), o de Maven a Gradle, ¿este enum cambiaría? Si la respuesta es no y describe el *output*, es metamodelo. Si describe cómo se organiza el propio generador, es dominio propio.
 
 **La dependencia permitida es unidireccional:** `blueprint` puede referenciar `dependency` (un blueprint contiene dependencias). `dependency` **no** debe conocer `blueprint`. Un test ArchUnit lo fija:
 
@@ -798,13 +801,13 @@ static final ArchRule dependency_catalog_knows_nothing_about_blueprints =
 
 ### 7.2 Arquitectura recomendada para el generador: Hexagonal + Microkernel
 
-El generador es un caso de libro para Ports & Adapters, porque tiene **un driver (Swing) y varios driven actors** (sistema de archivos, catálogo JSON, red para versiones). Y es un caso de libro para Microkernel, porque cada tipo de artefacto generado es un plug-in.
+El generador es un caso de libro para Ports & Adapters, porque tiene **un driver (la API REST que usa la interfaz Angular) y varios driven actors** (sistema de archivos, catálogo JSON, red para versiones). Y es un caso de libro para Microkernel, porque cada tipo de artefacto generado es un plug-in.
 
 ```
 com/acme/generator/
 ├── GeneratorApplication.java            ← Composition Root
 │
-├── domain/                              ← sin Swing, sin red, sin ficheros
+├── domain/                              ← sin Spring, sin red, sin ficheros
 │   ├── dependency/
 │   │   ├── Dependency.java
 │   │   ├── DependencyCategory.java
@@ -863,11 +866,11 @@ com/acme/generator/
 │
 └── adapter/
     ├── in/
-    │   ├── swing/                       ← adaptador driver
-    │   │   ├── MainWindow.java
-    │   │   ├── DependencyPanel.java
-    │   │   ├── EntityEditorPanel.java
-    │   │   └── viewmodel/
+    │   ├── web/                         ← adaptador driver: la API REST que usa la UI Angular
+    │   │   ├── ProjectController.java
+    │   │   ├── CatalogController.java
+    │   │   ├── ModelController.java
+    │   │   └── dto/                     ← records de petición y respuesta
     │   └── cli/                         ← segundo driver, casi gratis
     │       └── GeneratorCli.java
     └── out/
@@ -888,7 +891,7 @@ com/acme/generator/
 
 | Beneficio | Cómo se materializa |
 |---|---|
-| **Añadir un driver es gratis** | Una CLI, o un modo servidor web, reutiliza los mismos casos de uso. Cero cambios en el núcleo |
+| **Añadir un driver es gratis** | Una CLI, o la interfaz Swing original, reutiliza los mismos casos de uso. Cero cambios en el núcleo |
 | **El catálogo puede venir de donde sea** | Fichero JSON local, URL remota, recurso embebido: tres adaptadores del mismo puerto |
 | **Testeable sin UI ni red** | `GenerateProjectService` se prueba con un `ProjectWriterPort` en memoria y un `VersionResolverPort` fijo. JUnit puro |
 | **Cambiar el motor de plantillas** | `TemplateEnginePort` aísla Freemarker/Velocity/Mustache |
@@ -909,7 +912,7 @@ com/acme/generator/
 | **Repository** | `DependencyCatalog` | Colección de dependencias con reglas de dominio |
 | **Value Object** | `PackageName`, `GroupId`, `ArtifactId`, `DependencyCoordinates` | Validación en el constructor; adiós a validar `String` en 12 sitios |
 | **Command** | `GenerateProjectCommand` | Lo que la UI envía al caso de uso |
-| **Observer** | Eventos de progreso de generación | La UI muestra avance sin que el núcleo conozca Swing |
+| **Observer** | Eventos de progreso de generación | La UI muestra avance sin que el núcleo conozca la web |
 | **Null Object / Special Case** | `NoOpVersionResolver` | Modo offline sin `if (offline)` por todas partes |
 | **Chain of Responsibility** | Validadores del blueprint | Cada regla es un eslabón |
 
@@ -948,7 +951,7 @@ public class ArtifactGeneratorRegistry {
 ```
 
 ```java
-// El caso de uso: no conoce Swing, ni ficheros, ni Freemarker
+// El caso de uso: no conoce la web, ni ficheros, ni Freemarker
 @RequiredArgsConstructor
 public class GenerateProjectService implements GenerateProjectUseCase {
 
@@ -1106,6 +1109,8 @@ El valor diferencial de un generador propio frente a `start.spring.io` es genera
 | `vertical-slice` | `features/<caso-de-uso>/` con endpoint + handler + request/response | Muchas features independientes |
 | `modulith` | Módulos con `@ApplicationModule` + `ModularityTests` + eventos | Varios subdominios, un despliegue |
 
+**Con cualquier perfil, la API puede ser REST, SOAP o las dos** (paso Proyecto del generador). El `@Endpoint` SOAP va donde va el controlador REST, porque es otro adaptador de entrada: `controller/soap` en capas, el paquete de la entidad en `crud-feature`, junto al adaptador web en `hexagonal`, en cada slice en `vertical-slice` y en la API pública del módulo en `modulith`. El XSD y las clases JAXB pertenecen a ese adaptador, nunca al dominio. Ver [Arquitecturas y patrones con SOAP](rest-y-soap.md#8-arquitecturas-y-patrones).
+
 **Lo que debería generar siempre, con cualquier perfil:**
 
 ```
@@ -1132,7 +1137,9 @@ class ArchitectureTest {
         noClasses().that().resideInAPackage("..domain..")
             .should().dependOnClassesThat().resideInAnyPackage(
                 "..adapter..", "org.springframework..",
-                "jakarta.persistence..", "com.fasterxml.jackson..")
+                "jakarta.persistence..",
+                "tools.jackson..",           // Jackson 3 (Spring Boot 4)
+                "com.fasterxml.jackson..")   // Jackson 2 y las anotaciones, que siguen aquí en Jackson 3
             .because("el dominio debe poder compilarse y probarse sin el framework");
 
     @ArchTest
@@ -1227,6 +1234,15 @@ Para usar al empezar un proyecto o al revisar uno existente.
 - [ ] ¿Estrategia de versionado definida? ¿Qué cambios rompen y cuáles no?
 - [ ] ¿Contrato OpenAPI generado y consumido por el frontend, no escrito dos veces?
 
+### API SOAP
+
+- [ ] ¿Contrato primero: XSD escrito a mano y WSDL publicado a partir de él?
+- [ ] ¿Endpoints sin lógica, llamando a los mismos casos de uso que la API REST?
+- [ ] ¿Clases JAXB fuera del dominio, con su propio mapper?
+- [ ] ¿Errores como SOAP Fault, resueltos en el adaptador y no con `@SoapFault` en el dominio?
+- [ ] ¿Peticiones validadas contra el XSD (`PayloadValidatingInterceptor`)?
+- [ ] ¿Pruebas con `MockWebServiceClient` que comprueban la respuesta contra el XSD?
+
 ### Frontend Angular
 
 - [ ] ¿Standalone, signals, `inject()`, control flow nativo? ¿Sin `OnPush` explícito en v22+?
@@ -1287,3 +1303,5 @@ Las referencias completas están en los documentos 1 y 2. Las específicas de la
 - *Understanding Software Architecture Erosion: A Systematic Mapping Study*. arXiv:2112.10934
 - *Quantitative Analysis of Technical Debt and Architectural Erosion in AI-Synthesized Microservices*. arXiv:2512.04273
 - Prechelt, L., Philippsen, M., Tichy, W. F. (2002). *Two controlled experiments assessing the usefulness of design pattern documentation in program maintenance*. IEEE TSE 28(6), 595–606.
+
+

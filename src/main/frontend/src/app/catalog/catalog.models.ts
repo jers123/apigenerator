@@ -16,8 +16,8 @@ export type GradleScope =
   | 'TEST_IMPLEMENTATION'
   | 'TEST_RUNTIME_ONLY';
 
-/** Categoría de un grupo de dependencias. */
-export type DependencyCategory = 'MAVEN' | 'GRADLE' | 'SPRING' | 'DATABASE' | 'OTHER';
+/** Categoría de un grupo de dependencias (espejo de `DependencyCategory`). */
+export type DependencyCategory = 'MAVEN' | 'GRADLE' | 'SPRING' | 'DATABASE' | 'OTHER' | 'TEST';
 
 /** Herramienta de build del proyecto generado. */
 export type BuildTool = 'MAVEN' | 'GRADLE';
@@ -38,6 +38,8 @@ export interface Dependency {
   readonly mavenScope: MavenScope | null;
   /** Configuración en Gradle, o `null` si no es una librería. */
   readonly gradleScope: GradleScope | null;
+  /** Id del plugin en el bloque `plugins` de Gradle; `null` u omitido si no tiene. */
+  readonly gradlePluginId?: string | null;
   /** Si se incluye siempre que su grupo está activo. */
   readonly includedByDefault: boolean;
   /** Si pertenece a la pila reactiva. */
@@ -106,6 +108,11 @@ export interface DependencyDefinition {
   readonly mavenScope: MavenScope | null;
   /** Configuración en Gradle; obligatoria solo para librerías. */
   readonly gradleScope: GradleScope | null;
+  /**
+   * Id del plugin en el bloque `plugins` de Gradle; solo para plugins y
+   * obligatorio en los de un grupo de Gradle. `null` u omitido si no tiene.
+   */
+  readonly gradlePluginId?: string | null;
   /** Si se incluye siempre que su grupo está activo. */
   readonly includedByDefault: boolean;
   /** Si pertenece a la pila reactiva. */

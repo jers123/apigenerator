@@ -8,7 +8,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { map, startWith, switchMap } from 'rxjs';
 import { CARDINALITIES, Cardinality, ModelIssue, RelationMapping } from '../../model/model.models';
-import { applyCardinalityRules, isToMany, relationForm, RelationForm } from '../../model/model-form';
+import { allowsSubresource, applyCardinalityRules, isToMany, relationForm, RelationForm } from '../../model/model-form';
 
 /** Entidad que se puede elegir como destino. */
 export interface EntityOption {
@@ -34,7 +34,7 @@ export interface IncomingRelation {
 
 /**
  * Tabla editable de las relaciones que declara una entidad, con su mapeo
- * derivado y los inversos que le llegan desde otras entidades.
+ * derivado, su sub‑recurso y los inversos que le llegan desde otras entidades.
  */
 @Component({
   imports: [ReactiveFormsModule, MatButtonModule, MatCheckboxModule, MatFormFieldModule, MatInputModule, MatSelectModule],
@@ -109,7 +109,7 @@ export class RelationTable {
   }
 
   /**
-   * Al cambiar la cardinalidad, ajusta obligatoriedad y tabla intermedia.
+   * Al cambiar la cardinalidad, ajusta obligatoriedad, tabla intermedia y sub‑recurso.
    * @param relation fila de la relación
    */
   protected changeCardinality(relation: RelationForm): void {
@@ -126,12 +126,49 @@ export class RelationTable {
   }
 
   /**
+   * Activa o apaga el sub‑recurso de la relación.
+   * @param relation fila de la relación
+   * @param checked nuevo estado
+   */
+  protected setSubresource(relation: RelationForm, checked: boolean): void {
+    relation.controls.subresource.setValue(checked);
+  }
+
+  /**
    * Indica si una cardinalidad es una colección.
    * @param cardinality cardinalidad
    * @returns `true` para 1‑N y N‑N
    */
   protected toMany(cardinality: Cardinality): boolean {
     return isToMany(cardinality);
+  }
+
+  /**
+   * Indica si una cardinalidad admite sub‑recurso.
+   * @param cardinality cardinalidad
+   * @returns `true` para 1‑N y N‑1
+   */
+  protected subresourceAllowed(cardinality: Cardinality): boolean {
+    return allowsSubresource(cardinality);
+  }
+
+  /**
+   * Explica la ruta del sub‑recurso de una relación.
+   * @param relation fila de la relación
+   * @returns desde qué entidad se listan los registros y con qué nombre,
+   *   o qué le falta a una N‑1 sin inverso
+   */
+  protected subresourceHint(relation: RelationForm): string {
+    const r = relation.getRawValue();
+    if (r.cardinality === 'ONE_TO_MANY') {
+      return `listar «${r.name.trim() || '(sin nombre)'}» desde esta entidad`;
+    }
+    const inverse = r.inverseName.trim();
+    if (inverse === '') {
+      return 'necesita nombre inverso: la ruta del destino usa ese nombre';
+    }
+    const target = this.entities().find((entity) => entity.id === r.targetEntityId)?.name ?? '?';
+    return `listar «${inverse}» desde ${target}`;
   }
 
   /**

@@ -17,6 +17,12 @@ import java.util.Objects;
  *                       {@code null} para derivarla
  * @param joinTable      tabla intermedia escrita por el usuario (solo N‑N), o
  *                       {@code null} para derivarla
+ * @param subresource    si el lado «uno» expone una ruta con los registros
+ *                       del lado «muchos», por ejemplo
+ *                       {@code GET /clientes/{id}/pedidos}; solo vale en 1‑N
+ *                       y N‑1. Es un objeto para que un modelo guardado sin
+ *                       este campo se lea como {@code false}; nunca queda en
+ *                       {@code null}
  */
 public record Relation(
         String id,
@@ -26,10 +32,11 @@ public record Relation(
         boolean required,
         String inverseName,
         String joinColumn,
-        String joinTable) {
+        String joinTable,
+        Boolean subresource) {
 
     /**
-     * Normaliza los textos.
+     * Normaliza los textos y deja el sub‑recurso apagado si no viene.
      *
      * @throws org.jers.apigenerator.core.common.DomainValidationException si falta el id interno
      * @throws NullPointerException si falta la cardinalidad
@@ -42,6 +49,25 @@ public record Relation(
         inverseName = ModelText.optional(inverseName);
         joinColumn = ModelText.optional(joinColumn);
         joinTable = ModelText.optional(joinTable);
+        subresource = Boolean.TRUE.equals(subresource);
+    }
+
+    /**
+     * Crea una relación sin sub‑recurso.
+     *
+     * @param id             id interno
+     * @param name           nombre en camelCase
+     * @param targetEntityId id interno de la entidad destino
+     * @param cardinality    cardinalidad
+     * @param required       si es obligatoria
+     * @param inverseName    nombre inverso, o {@code null}
+     * @param joinColumn     columna de la clave foránea, o {@code null}
+     * @param joinTable      tabla intermedia, o {@code null}
+     */
+    public Relation(final String id, final String name, final String targetEntityId, final Cardinality cardinality,
+                    final boolean required, final String inverseName, final String joinColumn,
+                    final String joinTable) {
+        this(id, name, targetEntityId, cardinality, required, inverseName, joinColumn, joinTable, false);
     }
 
     /**

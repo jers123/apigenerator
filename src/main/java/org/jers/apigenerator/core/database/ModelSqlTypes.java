@@ -6,6 +6,7 @@ import org.jers.apigenerator.core.model.DomainModel;
 import org.jers.apigenerator.core.model.Entity;
 import org.jers.apigenerator.core.model.IdSettings;
 import org.jers.apigenerator.core.model.IssueSeverity;
+import org.jers.apigenerator.core.model.ModelEnum;
 import org.jers.apigenerator.core.model.ModelIssue;
 import org.jers.apigenerator.core.model.ScalarType;
 import org.jers.apigenerator.core.model.Superclass;
@@ -24,14 +25,18 @@ import java.util.regex.Pattern;
  * tiene el modelo en ese motor y cómo se ajusta a otro.
  *
  * <p>Un atributo o un id sin tipo SQL usa el predeterminado de su tipo Java.
- * Los enums se guardan con el predeterminado de {@code String}. Las reglas
- * que no dependen del motor las revisa
+ * Los enums se guardan con el nombre de la constante, en el predeterminado
+ * de {@code String} con la longitud del valor más largo. Las reglas que no
+ * dependen del motor las revisa
  * {@link org.jers.apigenerator.core.model.ModelValidator}. No tiene estado.</p>
  */
 public final class ModelSqlTypes {
 
 	/** Tipo Java de los campos de auditoría. */
 	public static final ScalarType AUDIT_TYPE = ScalarType.INSTANT;
+
+	/** Tipo Java de la columna de un enum. */
+	public static final ScalarType ENUM_TYPE = ScalarType.STRING;
 
 	/** Ubicación de la configuración del id. */
 	private static final String ID_LOCATION = "Id";
@@ -126,12 +131,20 @@ public final class ModelSqlTypes {
 	 * Tipo SQL de la columna de un atributo, con sus restricciones.
 	 *
 	 * @param engine    motor
+	 * @param model     modelo, para encontrar el enum de un atributo enum
 	 * @param attribute atributo
-	 * @return el tipo; un enum usa el predeterminado de {@code String}
+	 * @return el tipo; un enum usa el predeterminado de {@code String} con la
+	 *         longitud de su valor más largo, o la longitud por defecto si el
+	 *         enum no existe o no tiene valores
 	 */
-	public String attributeColumnType(final DatabaseEngine engine, final Attribute attribute) {
+	public String attributeColumnType(final DatabaseEngine engine, final DomainModel model,
+									  final Attribute attribute) {
 		if (attribute.type().usesEnum()) {
-			return columnType(engine, ScalarType.STRING, null, null, null, null);
+			Integer length = model.findEnum(attribute.type().enumId())
+					.map(ModelEnum::longestValueLength)
+					.filter(longest -> longest > 0)
+					.orElse(null);
+			return columnType(engine, ENUM_TYPE, null, length, null, null);
 		}
 		AttributeConstraints c = attribute.constraints();
 		return columnType(engine, attribute.type().scalar(), attribute.sqlType(), c.maxLength(), c.integerDigits(),
@@ -174,7 +187,8 @@ public final class ModelSqlTypes {
 	/**
 	 * Ajusta el modelo a un motor: conserva cada tipo SQL que el motor tiene
 	 * y cambia los demás por el predeterminado de su tipo Java. Lo que no se
-	 * puede cambiar queda igual, para que lo informe {@link #validate}.
+	 * puede cambiar queda igual, para que lo informe {@link #validate}. Los
+	 * enums, la API de cada entidad y el DTO de error no cambian.
 	 *
 	 * @param model  modelo
 	 * @param engine motor, o {@code null} si el proyecto no tiene base de
@@ -197,13 +211,11 @@ public final class ModelSqlTypes {
 		List<Entity> entities = model.entities().stream()
 				.map(entity -> {
 					List<Attribute> attributes = fitAll(entity.attributes(), label(entity), engine, changes);
-					return attributes.equals(entity.attributes())
-							? entity
-							: new Entity(entity.id(), entity.name(), entity.tableName(), entity.resourcePath(),
-							entity.sequenceName(), entity.superclassId(), attributes, entity.relations());
+					return attributes.equals(entity.attributes()) ? entity : entity.withAttributes(attributes);
 				})
 				.toList();
-		return new SqlTypeFit(new DomainModel(id, model.audit(), superclasses, entities), changes);
+		return new SqlTypeFit(new DomainModel(id, model.audit(), superclasses, entities, model.enums(),
+				model.errorResponse()), changes);
 	}
 
 	/**
@@ -288,7 +300,8 @@ public final class ModelSqlTypes {
 	}
 
 	/**
-	 * Revisa el tipo SQL de un atributo y las restricciones que su columna no usa.
+	 * Revisa el tipo SQL de un atributo y las restricciones que su columna no
+	 * usa. Un enum solo necesita que el motor tenga tipo para {@code String}.
 	 *
 	 * @param attribute atributo
 	 * @param location  ubicación legible
@@ -298,6 +311,11 @@ public final class ModelSqlTypes {
 	private void checkAttribute(final Attribute attribute, final String location, final DatabaseEngine engine,
 								final List<ModelIssue> issues) {
 		if (attribute.type().usesEnum()) {
+			if (engine.defaultFor(ENUM_TYPE).isEmpty()) {
+				issues.add(issue(IssueSeverity.ERROR, attribute.id(), location, engine.label() + " no tiene un "
+						+ "tipo SQL para " + ENUM_TYPE.getJavaType() + ", el de las columnas de los enums: "
+						+ "agréguelo en Bases de datos"));
+			}
 			return;
 		}
 		ScalarType type = attribute.type().scalar();
@@ -367,7 +385,8 @@ public final class ModelSqlTypes {
 	}
 
 	/**
-	 * Ajusta el tipo SQL de un atributo.
+	 * Ajusta el tipo SQL de un atributo. Un enum no tiene tipo SQL elegido,
+	 * así que no cambia.
 	 *
 	 * @param attribute atributo
 	 * @param location  ubicación legible

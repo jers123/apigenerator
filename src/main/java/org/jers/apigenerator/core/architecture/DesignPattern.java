@@ -12,7 +12,8 @@ import java.util.Set;
  * <p>La matriz de cada patrón tiene un símbolo por columna, en el orden
  * Capas, Package-by-feature, Hexagonal/Onion/Clean, Vertical Slice y
  * Modulith: {@code N} nativo, {@code C} compatible, {@code X}
- * contraindicado, {@code -} no aplica.</p>
+ * contraindicado, {@code -} no aplica. Sigue el mapa de compatibilidad de
+ * {@code 03-combinaciones-arquitectura-patrones.md}.</p>
  */
 public enum DesignPattern {
 
@@ -23,6 +24,12 @@ public enum DesignPattern {
 
     /** Entidades con comportamiento y reglas propias. */
     DOMAIN_MODEL("Domain Model (rico)", PatternFamily.ENTERPRISE, true, "CCNCN", null),
+
+    /** Objeto sin identidad definido por sus valores, inmutable y que se valida al crearse. */
+    VALUE_OBJECT("Value Object", PatternFamily.ENTERPRISE, false, "CCNCN", null),
+
+    /** Grupo de objetos con una raíz que protege sus invariantes; cada transacción toca uno. */
+    AGGREGATE("Aggregate", PatternFamily.ENTERPRISE, false, "CCNCN", null),
 
     /** Capa que define las operaciones disponibles y coordina la respuesta. */
     SERVICE_LAYER("Service Layer", PatternFamily.ENTERPRISE, true, "NNNXN",

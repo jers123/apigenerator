@@ -1,0 +1,55 @@
+@let style = form().controls;
+
+<h3 class="title">Estilo del código Java</h3>
+<p class="docs" data-testid="java-docs">
+  Documentación:
+  <a [href]="versionDocUrl()" target="_blank" rel="noopener" data-testid="java-version-doc">Novedades de Java
+    {{ context().javaVersion }}</a> ·
+  <a [href]="comparisonUrl" target="_blank" rel="noopener" data-testid="java-comparison">Tabla comparativa</a> ·
+  <a [href]="generatorUrl" target="_blank" rel="noopener" data-testid="java-generator-doc">Qué usa el generador</a>
+</p>
+
+<div class="data-classes">
+  <p class="label">
+    Clases de datos
+    <a class="help" [href]="dataClassesDocUrl" target="_blank" rel="noopener" aria-label="Documentación de las clases de datos"
+      data-testid="data-classes-doc">?</a>
+  </p>
+  <mat-button-toggle-group [formControl]="style.dataClasses" aria-label="Clases de datos" data-testid="data-classes">
+    @for (option of dataClassStyles; track option.value) {
+    <mat-button-toggle [value]="option.value" [attr.data-testid]="'data-classes-' + option.value">
+      {{ option.label }}
+    </mat-button-toggle>
+    }
+  </mat-button-toggle-group>
+  <p class="hint" data-testid="data-classes-hint">
+    DTO, DTO de error, resultados paginados, comandos y value objects: {{ dataClassesDescription() }}. Las
+    entidades JPA siempre son clases.
+  </p>
+</div>
+
+@if (notice(); as message) {
+<div class="notice" role="status" data-testid="code-style-notice">
+  <span>{{ message }}</span>
+  <button matButton type="button" (click)="dismissNotice()" data-testid="code-style-notice-ok">Entendido</button>
+</div>
+}
+
+<ul class="features">
+  @for (row of rows(); track row.option.value) {
+  <li class="feature" [class.feature--blocked]="row.problem !== null" [attr.data-testid]="'feature-' + row.option.value">
+    <mat-checkbox [checked]="row.checked" [disabled]="row.problem !== null"
+      (change)="toggle(row.option.value, $event.checked)">
+      {{ row.option.label }}
+    </mat-checkbox>
+    @if (row.docUrl; as url) {
+    <a class="help" [href]="url" target="_blank" rel="noopener" [attr.aria-label]="'Documentación de ' + row.option.label"
+      [attr.data-testid]="'feature-doc-' + row.option.value">?</a>
+    }
+    <span class="description">{{ row.option.description }}</span>
+    @if (row.problem; as problem) {
+    <span class="reason" [attr.data-testid]="'feature-reason-' + row.option.value">{{ problem }}</span>
+    }
+  </li>
+  }
+</ul>

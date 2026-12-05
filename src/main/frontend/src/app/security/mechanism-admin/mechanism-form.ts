@@ -1,6 +1,6 @@
 import { FormArray, FormControl, FormGroup, ValidatorFn, Validators } from "@angular/forms";
+import { dependencyForm, DependencyForm, notBlank, SLUG_PATTERN, toDependencyDefinition } from "../../catalog/group-editor/group-form";
 import { ISSUER_ROLES, SecurityMechanismDefinition, SecurityRole } from "../security.models";
-import { atLeastOne, dependencyForm, DependencyForm, notBlank, SLUG_PATTERN, toDependencyDefinition } from "../../catalog/group-editor/group-form";
 
 /** Formulario de un método de seguridad. */
 export type MechanismForm = FormGroup<{
@@ -18,6 +18,8 @@ export type MechanismForm = FormGroup<{
   requiresIssuer: FormControl<boolean>;
   /** Si el proyecto debe guardar usuarios. */
   managesUsers: FormControl<boolean>;
+  /** Si sirve para una API SOAP. */
+  soapSupported: FormControl<boolean>;
   /** Ids de los métodos con los que choca. */
   conflictsWith: FormControl<string[]>;
   /** Artefactos propios que agrega además de la base; puede quedar vacía. */
@@ -46,7 +48,7 @@ const issuerOnlyForAuthentication: ValidatorFn = (control) => {
 /**
  * Crea el formulario de un método.
  * @param definition método existente; sin él, una autenticación de la API
- *   reactiva sin dependencias propias, porque le basta la base
+ *   reactiva y que sirve para SOAP, sin dependencias propias, porque le basta la base
  * @returns formulario con las reglas del método
  */
 export function mechanismForm(definition?: SecurityMechanismDefinition): MechanismForm {
@@ -63,6 +65,7 @@ export function mechanismForm(definition?: SecurityMechanismDefinition): Mechani
       reactiveSupported: new FormControl(definition?.reactiveSupported ?? true, { nonNullable: true }),
       requiresIssuer: new FormControl(definition?.requiresIssuer ?? false, { nonNullable: true }),
       managesUsers: new FormControl(definition?.managesUsers ?? false, { nonNullable: true }),
+      soapSupported: new FormControl(definition?.soapSupported ?? true, { nonNullable: true }),
       conflictsWith: new FormControl<string[]>([...(definition?.conflictsWith ?? [])], { nonNullable: true }),
       dependencies: new FormArray(dependencies),
     },
@@ -85,6 +88,7 @@ export function toMechanismDefinition(form: MechanismForm): SecurityMechanismDef
     reactiveSupported: value.reactiveSupported,
     requiresIssuer: value.requiresIssuer,
     managesUsers: value.managesUsers,
+    soapSupported: value.soapSupported,
     conflictsWith: [...value.conflictsWith].sort(),
     dependencies: value.dependencies.map(toDependencyDefinition),
   };

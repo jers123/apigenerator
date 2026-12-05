@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
@@ -89,5 +90,23 @@ class EntityTest {
     @Test
     void theDerivedSequenceFollowsAWrittenTable() {
         assertThat(entity("Cliente", "clientes", null, null).effectiveSequenceName()).isEqualTo("clientes_seq");
+    }
+
+    @Test
+    void withoutApiItUsesTheOneOfANewEntity() {
+        assertThat(entity("Cliente", null, null, null).api()).isEqualTo(EntityApi.defaults());
+    }
+
+    @Test
+    void withAttributesKeepsTheApiAndTheRest() {
+        EntityApi readOnly = new EntityApi(Set.of(ApiOperation.LIST, ApiOperation.GET), ListingMode.PAGED, null);
+        Entity original = new Entity("e-1", "Cliente", "clientes", null, null, "s-1", List.of(), List.of(), readOnly);
+        Attribute name = TestModels.attribute("a-1", "nombre", ScalarType.STRING, true);
+
+        Entity changed = original.withAttributes(List.of(name));
+
+        assertThat(changed.attributes()).containsExactly(name);
+        assertThat(changed.api()).isEqualTo(readOnly);
+        assertThat(changed.withAttributes(List.of())).isEqualTo(original);
     }
 }

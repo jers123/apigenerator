@@ -39,4 +39,11 @@
 </div>
 
 <h3 class="title">Dependencias</h3>
-<app-dependency-rows [rows]="form().controls.dependencies" />
+<app-dependency-rows [rows]="form().controls.dependencies" [pluginIdRequired]="pluginIdRequired()" />
+
+@if (testScopeRows().length > 0) {
+<p class="error" role="alert" data-testid="test-scope-required">
+    En un grupo de Testing, las librerías usan el ámbito test en Maven y testImplementation, testRuntimeOnly o
+    testCompileOnly en Gradle. Revisa: {{ testScopeRows().join(', ') }}.
+</p>
+}

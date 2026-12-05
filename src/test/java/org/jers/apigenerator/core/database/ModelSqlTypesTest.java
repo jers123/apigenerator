@@ -6,10 +6,12 @@ import org.jers.apigenerator.core.model.AttributeType;
 import org.jers.apigenerator.core.model.AuditFields;
 import org.jers.apigenerator.core.model.DomainModel;
 import org.jers.apigenerator.core.model.Entity;
+import org.jers.apigenerator.core.model.EnumValue;
 import org.jers.apigenerator.core.model.IdGeneration;
 import org.jers.apigenerator.core.model.IdPlacement;
 import org.jers.apigenerator.core.model.IdSettings;
 import org.jers.apigenerator.core.model.IssueSeverity;
+import org.jers.apigenerator.core.model.ModelEnum;
 import org.jers.apigenerator.core.model.ModelIssue;
 import org.jers.apigenerator.core.model.ScalarType;
 import org.jers.apigenerator.core.model.Superclass;
@@ -43,6 +45,10 @@ class ModelSqlTypesTest {
 			SqlType.defaultOf(ScalarType.LOCAL_DATE, "date"),
 			SqlType.defaultOf(ScalarType.BIG_DECIMAL, "number({precision},{scale})")));
 
+	/** Motor sin ningún tipo para String. */
+	private static final DatabaseEngine WITHOUT_TEXT = POSTGRESQL.withSqlTypes(List.of(
+			SqlType.defaultOf(ScalarType.LONG, "bigint")));
+
 	/** MySQL con textos de id cortos y largos; en utf8mb4 la clave admite 768 caracteres. */
 	private static final DatabaseEngine MYSQL = new DatabaseEngine("mysql", "MySQL", "mysql-driver", false, 3306,
 			"root", "jdbc:mysql://{host}:{port}/{database}").withSqlTypes(List.of(
@@ -57,6 +63,12 @@ class ModelSqlTypesTest {
 			new SqlType("nvarchar(500)", ScalarType.STRING, false, true),
 			new SqlType("varchar(500)", ScalarType.STRING, false, true)));
 
+	/** Enum con «CANCELADO» como valor más largo: 9 caracteres. */
+	private static final ModelEnum STATUS = new ModelEnum("n-estado", "EstadoPedido", List.of(
+			new EnumValue("v-1", "PENDIENTE", null),
+			new EnumValue("v-2", "PAGADO", null),
+			new EnumValue("v-3", "CANCELADO", null)));
+
 	private static Attribute attribute(final String name, final ScalarType type, final String sqlType) {
 		return new Attribute("a-" + name, name, null, AttributeType.of(type), false, false, null, sqlType);
 	}
@@ -66,13 +78,14 @@ class ModelSqlTypesTest {
 		return new Attribute("a-" + name, name, null, AttributeType.of(type), false, false, constraints, sqlType);
 	}
 
-	private static Attribute enumAttribute() {
-		return new Attribute("a-estado", "estado", null, new AttributeType(null, "enum-estado"), false, false, null);
+	private static Attribute enumAttribute(final String enumId) {
+		return new Attribute("a-estado", "estado", null, new AttributeType(null, enumId), false, false, null);
 	}
 
 	private static DomainModel model(final IdSettings id, final AuditFields audit, final Attribute... attributes) {
 		return new DomainModel(id, audit, List.of(),
-				List.of(new Entity("e-cliente", "Cliente", null, null, null, List.of(attributes), List.of())));
+				List.of(new Entity("e-cliente", "Cliente", null, null, null, List.of(attributes), List.of())),
+				List.of(STATUS));
 	}
 
 	private static DomainModel model(final Attribute... attributes) {
@@ -114,8 +127,26 @@ class ModelSqlTypesTest {
 	}
 
 	@Test
-	void anEnumIsStoredWithTheDefaultTextTypeOfTheEngine() {
-		assertThat(SQL_TYPES.attributeColumnType(ORACLE, enumAttribute())).isEqualTo("varchar2(255 char)");
+	void anAttributeUsesItsChosenTypeWithItsConstraints() {
+		Attribute bio = withConstraints("bio", ScalarType.STRING, null,
+				new AttributeConstraints(null, 120, null, null, null, null, null, false, null));
+
+		assertThat(SQL_TYPES.attributeColumnType(POSTGRESQL, model(bio), bio)).isEqualTo("varchar(120)");
+	}
+
+	@Test
+	void anEnumIsStoredAsTextWithTheLengthOfItsLongestValue() {
+		Attribute status = enumAttribute("n-estado");
+
+		assertThat(SQL_TYPES.attributeColumnType(ORACLE, model(status), status)).isEqualTo("varchar2(9 char)");
+		assertThat(SQL_TYPES.attributeColumnType(POSTGRESQL, model(status), status)).isEqualTo("varchar(9)");
+	}
+
+	@Test
+	void anEnumThatDoesNotExistUsesTheDefaultLength() {
+		Attribute status = enumAttribute("n-nada");
+
+		assertThat(SQL_TYPES.attributeColumnType(ORACLE, model(status), status)).isEqualTo("varchar2(255 char)");
 	}
 
 	// ── Validar ──────────────────────────────────────────────────────
@@ -190,7 +221,6 @@ class ModelSqlTypesTest {
 
 	@Test
 	void theKeyLimitOnlyAppliesToTextIdsOfTheEnginesThatHaveIt() {
-		DatabaseEngine otherId = MYSQL.withSqlTypes(MYSQL.sqlTypes());
 		DatabaseEngine postgresqlWithLongText = InMemoryDatabaseEngineRepository.postgresql().withSqlTypes(List.of(
 				new SqlType("varchar({length})", ScalarType.STRING, true, true),
 				new SqlType("varchar(5000)", ScalarType.STRING, false, true)));
@@ -198,7 +228,6 @@ class ModelSqlTypesTest {
 		assertThat(SQL_TYPES.validate(model(stringId("varchar(5000)"), AuditFields.none()), postgresqlWithLongText))
 				.isEmpty();
 		assertThat(SQL_TYPES.validate(model(longId(null), AuditFields.none()), POSTGRESQL)).isEmpty();
-		assertThat(otherId.id()).isEqualTo("mysql");
 	}
 
 	@Test
@@ -227,8 +256,15 @@ class ModelSqlTypesTest {
 	}
 
 	@Test
-	void enumsAreLeftToTheModelValidator() {
-		assertThat(SQL_TYPES.validate(model(enumAttribute()), POSTGRESQL)).isEmpty();
+	void anEnumOnlyNeedsATextTypeInTheEngine() {
+		assertThat(SQL_TYPES.validate(model(enumAttribute("n-estado")), POSTGRESQL)).isEmpty();
+		assertThat(SQL_TYPES.validate(model(enumAttribute("n-estado")), WITHOUT_TEXT))
+				.singleElement()
+				.satisfies(issue -> {
+					assertThat(issue.severity()).isEqualTo(IssueSeverity.ERROR);
+					assertThat(issue.elementId()).isEqualTo("a-estado");
+					assertThat(issue.message()).contains("el de las columnas de los enums");
+				});
 	}
 
 	@Test
@@ -268,6 +304,17 @@ class ModelSqlTypesTest {
 		assertThat(samEngine.model().idSettings().sqlType()).isEqualTo("bigint");
 		assertThat(samEngine.changes()).singleElement().extracting(ModelIssue::location).isEqualTo("Id");
 		assertThat(otherEngine.model().idSettings().sqlType()).isEqualTo("number(19,0)");
+	}
+
+	@Test
+	void fitKeepsTheEnumsAndTheirAttributes() {
+		DomainModel model = model(attribute("nombre", ScalarType.STRING, "text"), enumAttribute("n-estado"));
+
+		SqlTypeFit fit = SQL_TYPES.fit(model, ORACLE);
+
+		assertThat(fit.model().enums()).containsExactly(STATUS);
+		assertThat(fit.model().entities().getFirst().attributes().get(1)).isEqualTo(enumAttribute("n-estado"));
+		assertThat(SQL_TYPES.fit(model, null).model().enums()).containsExactly(STATUS);
 	}
 
 	@Test

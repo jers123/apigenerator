@@ -1,0 +1,55 @@
+<div class="header">
+  <h2 class="title">Documentación</h2>
+  <p class="hint">
+    Guías de referencia de las opciones del generador. Los enlaces «?» y «Documentación» del asistente abren la
+    sección que corresponde.
+  </p>
+</div>
+
+<mat-form-field appearance="outline" subscriptSizing="dynamic" class="search">
+  <mat-label>Buscar</mat-label>
+  <input matInput type="search" [value]="query()" (input)="search($event)" data-testid="doc-search" />
+  <mat-hint>En el título, el resumen y la categoría</mat-hint>
+</mat-form-field>
+
+<div class="loading">
+  @if (index.isLoading()) {
+  <mat-progress-bar mode="indeterminate" />
+  }
+</div>
+
+@if (indexMissing()) {
+<p class="error" role="alert" data-testid="doc-list-error">
+  No se pudo cargar el índice de la documentación (<code>public/docs/index.json</code>). Se genera con
+  <code>npm run docs:index</code>; <code>npm start</code> y <code>npm run build</code> lo hacen solos.
+</p>
+}
+
+@if (index.hasValue()) {
+@if (total() === 0) {
+<p class="hint" data-testid="doc-list-empty">Aún no hay documentos en <code>public/docs</code>.</p>
+} @else if (found() === 0) {
+<p class="hint" data-testid="doc-list-no-match">Ningún documento coincide con «{{ query() }}».</p>
+} @else {
+<p class="count" data-testid="doc-count">{{ found() }} de {{ total() }} documentos</p>
+@for (group of groups(); track group.category) {
+<section class="group" [attr.data-testid]="'doc-group-' + group.category">
+  @if (showCategories()) {
+  <h3 class="category">{{ group.category }}</h3>
+  }
+  <ul class="docs">
+    @for (doc of group.docs; track doc.name) {
+    <li>
+      <a class="doc" [routerLink]="['/docs', doc.name]" [attr.data-testid]="'doc-' + doc.name">
+        <span class="doc-title">{{ doc.title }}</span>
+        @if (doc.summary) {
+        <span class="doc-summary">{{ doc.summary }}</span>
+        }
+      </a>
+    </li>
+    }
+  </ul>
+</section>
+}
+}
+}

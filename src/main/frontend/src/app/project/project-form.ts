@@ -1,11 +1,20 @@
 import { FormControl, FormGroup, FormRecord, Validators } from "@angular/forms";
-import { ArchitectureRequest, ArchitectureStyle, BuildSettingsRequest, ConfigFormat, ContainerDependencyGroups, ContainerRuntime, DatabaseConnectionRequest, DEFAULT_DIAGRAMS, DesignPatternId, DIAGRAM_KINDS, DiagramKind, GenerationOptions, IssuerRequest, IssuerType, ModuleLayout, Packaging, POSTMAN_DISABLED, PostmanOptions, ProjectMetadataRequest, ProjectRequest, SecurityRequest } from "./project.models";
 import { BuildTool } from "../catalog/catalog.models";
 import { notBlank, SLUG_PATTERN } from "../catalog/group-editor/group-form";
 import { DatabaseEngine } from "../database/database.models";
 import { modelForm, ModelForm, NO_CONSTRAINTS, toDomainModel } from "../model/model-form";
-import { Attribute, AttributeConstraints, DomainModel, EMPTY_DOMAIN_MODEL, Entity, ModelDependencyGroups, Relation, Superclass } from "../model/model.models";
+import { API_OPERATIONS, ApiOperation, Attribute, DEFAULT_ENTITY_API, DEFAULT_ERROR_RESPONSE, DomainModel, EMPTY_DOMAIN_MODEL, Entity, EntityApi, EnumValue, ErrorField, ErrorHandler, ErrorResponse, ListingMode, ModelDependencyGroups, ModelEnum, Relation, Superclass } from "../model/model.models";
 import { IdentityProviderDefinition } from "../security/security.models";
+import { completeApiStyle, DEFAULT_API_STYLE } from "./api-style";
+import { CodeStyleContext, fitCodeStyle, isJavaFeature, recommendedCodeStyle, sortFeatures } from "./code-style";
+import { ApiStyle, ArchitectureRequest, ArchitectureStyle, BuildSettingsRequest, CodeStyle, ConfigFormat, ContainerDependencyGroups, ContainerRuntime, DatabaseConnectionRequest, DataClassStyle, DEFAULT_DIAGRAMS, DesignPatternId, DIAGRAM_KINDS, DiagramKind, GenerationOptions, IssuerRequest, IssuerType, JavaFeature, ModuleLayout, Packaging, POSTMAN_DISABLED, PostmanOptions, ProjectMetadataRequest, ProjectRequest, SecurityRequest, TestFeature, TestStyle } from "./project.models";
+import { fitTestStyle, isTestFeature, modelNeedsValidation, recommendedTestStyle, sortTestFeatures, TestStyleContext, testStyleContextOf } from "./test-style";
+
+/**
+ * Estilo de un proyecto nuevo: Package-by-feature, el que recomiendan
+ * `03-combinaciones-arquitectura-patrones.md` (sección 7.5) y Spring Boot.
+ */
+export const DEFAULT_ARCHITECTURE_STYLE: ArchitectureStyle = 'PACKAGE_BY_FEATURE';
 
 /** Versiones LTS de Java que admite Spring Boot 4. */
 export const JAVA_VERSIONS: readonly number[] = [17, 21, 25];
@@ -47,6 +56,8 @@ export type BasicsForm = FormGroup<{
   serverPort: FormControl<number | null>;
   /** Herramienta de contenedores. */
   container: FormControl<ContainerRuntime>;
+  /** Cómo se exponen las APIs: REST, SOAP o las dos. */
+  apiStyle: FormControl<ApiStyle>;
 }>;
 
 /** Paso "Arquitectura". */
@@ -113,7 +124,7 @@ export type SecurityForm = FormGroup<{
 
 /** Paso "Dependencias". */
 export type DependenciesForm = FormGroup<{
-  /** Grupos marcados por el usuario, sin los de base de datos, de build, del modelo ni de contenedores. */
+  /** Grupos marcados por el usuario, sin los de base de datos, de build, del modelo, de contenedores ni de pruebas. */
   groupIds: FormControl<readonly string[]>;
   /** Versiones que cambió el usuario, por clave `groupId:artifactId`. */
   versions: FormControl<Readonly<Record<string, string>>>;
@@ -131,7 +142,21 @@ export type PostmanForm = FormGroup<{
   statusChecks: FormControl<boolean>;
 }>;
 
-/** Paso "Opciones". */
+/** Estilo del código Java; se edita en el paso "Proyecto". */
+export type CodeStyleForm = FormGroup<{
+  /** Cómo se escriben las clases de datos. */
+  dataClasses: FormControl<DataClassStyle>;
+  /** Características elegidas, en el orden en que se ofrecen. */
+  features: FormControl<readonly JavaFeature[]>;
+}>;
+
+/** Estilo de las pruebas del paso "Opciones". */
+export type TestStyleForm = FormGroup<{
+  /** Opciones elegidas, apliquen o no todavía, en el orden en que se ofrecen. */
+  features: FormControl<readonly TestFeature[]>;
+}>;
+
+/** Paso "Opciones", más el estilo del código, que se edita en "Proyecto". */
 export type OptionsForm = FormGroup<{
   /** Javadoc en español en cada clase, atributo y método. */
   javadoc: FormControl<boolean>;
@@ -143,6 +168,10 @@ export type OptionsForm = FormGroup<{
   diagrams: FormControl<readonly DiagramKind[]>;
   /** Colección Postman. */
   postman: PostmanForm;
+  /** Estilo del código Java. */
+  codeStyle: CodeStyleForm;
+  /** Estilo de las pruebas. */
+  testStyle: TestStyleForm;
 }>;
 
 /** Formulario completo del asistente. */
@@ -176,7 +205,9 @@ export const NO_CONTAINER_DEPENDENCIES: ContainerDependencies = { groupIds: [], 
 
 /**
  * Crea el formulario del asistente: vacío con valores iniciales válidos o
- * lleno con una petición guardada.
+ * lleno con una petición guardada. Un proyecto nuevo marca todo el estilo
+ * de código que permite su versión de Java y las opciones recomendadas de
+ * las pruebas.
  * @param request petición de un borrador, ya completa; sin ella, un proyecto nuevo
  * @param engines motores registrados, para recuperar el grupo del driver de
  *   cada conexión guardada
@@ -200,9 +231,10 @@ export function projectForm(request?: ProjectRequest, engines: readonly Database
         validators: [Validators.required, Validators.min(1), Validators.max(MAX_PORT)],
       }),
       container: new FormControl<ContainerRuntime>('NONE', { nonNullable: true }),
+      apiStyle: new FormControl<ApiStyle>(DEFAULT_API_STYLE, { nonNullable: true }),
     }),
     architecture: new FormGroup({
-      style: new FormControl<ArchitectureStyle>('LAYERED', { nonNullable: true }),
+      style: new FormControl<ArchitectureStyle>(DEFAULT_ARCHITECTURE_STYLE, { nonNullable: true }),
       layout: new FormControl<ModuleLayout>('SINGLE_MODULE', { nonNullable: true }),
       patterns: new FormControl<readonly DesignPatternId[]>([], { nonNullable: true }),
     }),
@@ -234,10 +266,20 @@ export function projectForm(request?: ProjectRequest, engines: readonly Database
         withEnvironment: new FormControl(POSTMAN_DISABLED.withEnvironment, { nonNullable: true }),
         statusChecks: new FormControl(POSTMAN_DISABLED.statusChecks, { nonNullable: true }),
       }),
+      codeStyle: new FormGroup({
+        dataClasses: new FormControl<DataClassStyle>('RECORD', { nonNullable: true }),
+        features: new FormControl<readonly JavaFeature[]>([], { nonNullable: true }),
+      }),
+      testStyle: new FormGroup({
+        features: new FormControl<readonly TestFeature[]>([...recommendedTestStyle().features], { nonNullable: true }),
+      }),
     }),
   });
   if (request) {
     hydrate(form, request, engines);
+  } else {
+    const recommended = recommendedCodeStyle(codeStyleContext(form));
+    form.controls.options.controls.codeStyle.setValue(copyCodeStyle(recommended));
   }
   return form;
 }
@@ -280,7 +322,27 @@ function hydrate(form: ProjectForm, request: ProjectRequest, engines: readonly D
     configFormat: options.configFormat,
     diagrams: [...(options.diagrams ?? DEFAULT_DIAGRAMS)],
     postman: { ...POSTMAN_DISABLED, ...options.postman },
+    codeStyle: copyCodeStyle(options.codeStyle ?? recommendedCodeStyle(contextOf(request.build, options.javadoc))),
+    testStyle: copyTestStyle(options.testStyle ?? recommendedTestStyle()),
   });
+}
+
+/**
+ * Copia un estilo para el formulario, con las características ordenadas.
+ * @param style estilo guardado o calculado
+ * @returns copia con una lista nueva
+ */
+function copyCodeStyle(style: CodeStyle): CodeStyle {
+  return { dataClasses: style.dataClasses, features: [...sortFeatures(style.features)] };
+}
+
+/**
+ * Copia un estilo de pruebas para el formulario, con las opciones ordenadas.
+ * @param style estilo guardado o recomendado
+ * @returns copia con una lista nueva
+ */
+function copyTestStyle(style: TestStyle): TestStyle {
+  return { features: [...sortTestFeatures(style.features)] };
 }
 
 /**
@@ -370,6 +432,15 @@ function isString(value: unknown): value is string {
 }
 
 /**
+ * Indica si un valor es un texto no vacío.
+ * @param value valor leído
+ * @returns `true` si es un texto con algo más que espacios
+ */
+function isFilledString(value: unknown): value is string {
+  return isString(value) && value.trim() !== '';
+}
+
+/**
  * Indica si un valor es un tipo de diagrama conocido.
  * @param value valor leído
  * @returns `true` si es uno de {@link DIAGRAM_KINDS}
@@ -379,20 +450,60 @@ function isDiagramKind(value: unknown): value is DiagramKind {
 }
 
 /**
+ * Indica si un valor es una operación conocida.
+ * @param value valor leído
+ * @returns `true` si es una de {@link API_OPERATIONS}
+ */
+function isApiOperation(value: unknown): value is ApiOperation {
+  return API_OPERATIONS.some((operation) => operation.value === value);
+}
+
+/**
  * Completa las opciones guardadas. Un borrador anterior a los diagramas
- * recibe los de un proyecto nuevo; sin colección Postman, queda apagada.
+ * recibe los de un proyecto nuevo; sin colección Postman, queda apagada;
+ * sin estilo de código, recibe el recomendado para su versión de Java; sin
+ * estilo de pruebas, recibe las opciones recomendadas.
  * @param raw opciones tal como llegaron
  * @param defaults opciones de un proyecto nuevo
+ * @param build construcción ya completa del borrador
  * @returns opciones completas
  */
-function completeOptions(raw: unknown, defaults: GenerationOptions): GenerationOptions {
+function completeOptions(raw: unknown, defaults: GenerationOptions, build: BuildSettingsRequest): GenerationOptions {
   const options = asObject(raw);
+  const merged = { ...defaults, ...options } as GenerationOptions;
+  const codeStyle = options['codeStyle'];
+  const testStyle = options['testStyle'];
   return {
-    ...defaults,
-    ...options,
+    ...merged,
     diagrams: Array.isArray(options['diagrams']) ? options['diagrams'].filter(isDiagramKind) : [...DEFAULT_DIAGRAMS],
     postman: { ...POSTMAN_DISABLED, ...asObject(options['postman']) } as PostmanOptions,
-  } as GenerationOptions;
+    codeStyle: isObject(codeStyle)
+      ? completeCodeStyle(codeStyle)
+      : recommendedCodeStyle(contextOf(build, merged.javadoc)),
+    testStyle: isObject(testStyle) ? completeTestStyle(testStyle) : recommendedTestStyle(),
+  };
+}
+
+/**
+ * Completa un estilo de código guardado: unas clases de datos desconocidas
+ * pasan a records y se descartan las características desconocidas.
+ * @param style estilo tal como llegó
+ * @returns estilo completo, con las características ordenadas
+ */
+function completeCodeStyle(style: Record<string, unknown>): CodeStyle {
+  return {
+    dataClasses: style['dataClasses'] === 'CLASS' ? 'CLASS' : 'RECORD',
+    features: sortFeatures(asArray(style['features']).filter(isJavaFeature)),
+  };
+}
+
+/**
+ * Completa un estilo de pruebas guardado: se descartan las opciones desconocidas.
+ * @param style estilo tal como llegó
+ * @returns estilo completo, con las opciones ordenadas
+ */
+function completeTestStyle(style: Record<string, unknown>): TestStyle {
+  return { features: sortTestFeatures(asArray(style['features']).filter(isTestFeature)) };
 }
 
 /**
@@ -408,11 +519,16 @@ export function completeRequest(raw: unknown): ProjectRequest {
   const request = asObject(raw);
   const security = asObject(request['security']);
   const issuer = security['issuer'];
+  const savedBuild = { ...defaults.build, ...asObject(request['build']) } as BuildSettingsRequest;
+  const build: BuildSettingsRequest = {
+    ...savedBuild,
+    apiStyle: completeApiStyle(savedBuild.apiStyle, savedBuild.reactive === true),
+  };
   return {
     metadata: { ...defaults.metadata, ...asObject(request['metadata']) } as ProjectMetadataRequest,
-    build: { ...defaults.build, ...asObject(request['build']) } as BuildSettingsRequest,
+    build,
     architecture: { ...defaults.architecture, ...asObject(request['architecture']) } as ArchitectureRequest,
-    options: completeOptions(request['options'], defaults.options),
+    options: completeOptions(request['options'], defaults.options, build),
     dependencyGroupIds: asArray(request['dependencyGroupIds']).filter(isString),
     database: completeConnection(request['database'], DEFAULT_DATABASE_NAME),
     testDatabase: completeConnection(request['testDatabase'], DEFAULT_TEST_DATABASE_NAME),
@@ -452,12 +568,15 @@ function completeConnection(raw: unknown, databaseName: string): DatabaseConnect
 
 /**
  * Completa un modelo guardado, también sus superclases, entidades,
- * atributos y relaciones.
+ * atributos, relaciones, enums, la API de cada entidad y el DTO de error.
+ * Sin enums, API ni DTO de error no agrega esos campos.
  * @param raw modelo tal como llegó
  * @returns modelo completo
  */
 function completeModel(raw: unknown): DomainModel {
   const model = asObject(raw);
+  const enums = asArray(model['enums']).map(completeEnum);
+  const errorResponse = model['errorResponse'];
   return {
     idSettings: { ...EMPTY_DOMAIN_MODEL.idSettings, ...asObject(model['idSettings']) } as DomainModel['idSettings'],
     audit: { ...EMPTY_DOMAIN_MODEL.audit, ...asObject(model['audit']) } as DomainModel['audit'],
@@ -472,6 +591,7 @@ function completeModel(raw: unknown): DomainModel {
     }),
     entities: asArray(model['entities']).map((value) => {
       const entity = asObject(value);
+      const api = entity['api'];
       return {
         name: '',
         tableName: null,
@@ -481,13 +601,92 @@ function completeModel(raw: unknown): DomainModel {
         ...entity,
         attributes: asArray(entity['attributes']).map(completeAttribute),
         relations: asArray(entity['relations']).map(completeRelation),
+        ...(isObject(api) ? { api: completeEntityApi(api) } : {}),
       } as unknown as Entity;
     }),
+    ...(enums.length > 0 ? { enums } : {}),
+    ...(isObject(errorResponse) ? { errorResponse: completeErrorResponse(errorResponse) } : {}),
   };
 }
 
 /**
- * Completa un atributo guardado.
+ * Completa la API guardada de una entidad: sin operaciones válidas usa las
+ * de fábrica, descarta las desconocidas y deja la lista completa si el
+ * listado no es válido.
+ * @param api API tal como llegó
+ * @returns API completa
+ */
+function completeEntityApi(api: Record<string, unknown>): EntityApi {
+  const listing = api['listing'];
+  return {
+    operations: Array.isArray(api['operations'])
+      ? api['operations'].filter(isApiOperation)
+      : [...DEFAULT_ENTITY_API.operations],
+    listing: listing === 'FULL' || listing === 'PAGED' ? (listing as ListingMode) : DEFAULT_ENTITY_API.listing,
+    lookupAttributeIds: asArray(api['lookupAttributeIds']).filter(isString),
+  };
+}
+
+/**
+ * Completa el DTO de error guardado. Los nombres que falten toman los de
+ * fábrica, y sin campos usa los de fábrica. Los casos de fábrica que falten
+ * los agrega el formulario, igual que el backend. El formato solo se
+ * conserva si es ProblemDetail; sin él, o con uno desconocido, es el DTO propio.
+ * @param response DTO tal como llegó
+ * @returns DTO completo
+ */
+function completeErrorResponse(response: Record<string, unknown>): ErrorResponse {
+  return {
+    ...(response['format'] === 'PROBLEM_DETAIL' ? { format: 'PROBLEM_DETAIL' as const } : {}),
+    className: isFilledString(response['className']) ? response['className'] : DEFAULT_ERROR_RESPONSE.className,
+    detailFieldName: isFilledString(response['detailFieldName'])
+      ? response['detailFieldName']
+      : DEFAULT_ERROR_RESPONSE.detailFieldName,
+    detailMessageName: isFilledString(response['detailMessageName'])
+      ? response['detailMessageName']
+      : DEFAULT_ERROR_RESPONSE.detailMessageName,
+    fields: Array.isArray(response['fields'])
+      ? response['fields'].map((field) => ({
+        id: '',
+        name: '',
+        kind: 'CUSTOM',
+        type: null,
+        fixedValue: null,
+        ...asObject(field),
+      }) as unknown as ErrorField)
+      : [...DEFAULT_ERROR_RESPONSE.fields],
+    handlers: asArray(response['handlers']).map((handler) => ({
+      id: '',
+      kind: 'CUSTOM',
+      enabled: true,
+      status: null,
+      message: '',
+      exceptionClass: null,
+      ...asObject(handler),
+    }) as unknown as ErrorHandler),
+  };
+}
+
+/**
+ * Completa un enum guardado y sus valores.
+ * @param value enum tal como llegó
+ * @returns enum completo
+ */
+function completeEnum(value: unknown): ModelEnum {
+  const modelEnum = asObject(value);
+  return {
+    name: '',
+    ...modelEnum,
+    values: asArray(modelEnum['values']).map((enumValue) => ({
+      name: '',
+      label: null,
+      ...asObject(enumValue),
+    }) as unknown as EnumValue),
+  } as unknown as ModelEnum;
+}
+
+/**
+ * Completa un atributo guardado; el acceso y el filtro se conservan si vienen.
  * @param value atributo tal como llegó
  * @returns atributo completo
  */
@@ -505,7 +704,7 @@ function completeAttribute(value: unknown): Attribute {
 }
 
 /**
- * Completa una relación guardada.
+ * Completa una relación guardada; el sub‑recurso se conserva si viene.
  * @param value relación tal como llegó
  * @returns relación completa
  */
@@ -520,6 +719,61 @@ function completeRelation(value: unknown): Relation {
     joinTable: null,
     ...asObject(value),
   } as unknown as Relation;
+}
+
+/**
+ * Lo que decide qué características de Java sirven, tomado de una petición.
+ * @param build construcción del proyecto
+ * @param javadoc si lleva Javadoc
+ * @returns versión, pila, contenedores y Javadoc
+ */
+export function contextOf(build: BuildSettingsRequest, javadoc: boolean): CodeStyleContext {
+  return {
+    javaVersion: build.javaVersion,
+    reactive: build.reactive,
+    container: build.container ?? 'NONE',
+    javadoc,
+  };
+}
+
+/**
+ * Lo que decide qué características de Java sirven, tomado del formulario.
+ * @param form formulario del asistente
+ * @returns versión, pila y contenedores del paso "Proyecto", y Javadoc de "Opciones"
+ */
+export function codeStyleContext(form: ProjectForm): CodeStyleContext {
+  const basics = form.controls.basics.controls;
+  return {
+    javaVersion: basics.javaVersion.value,
+    reactive: basics.reactive.value,
+    container: basics.container.value,
+    javadoc: form.controls.options.controls.javadoc.value,
+  };
+}
+
+/**
+ * Lo que decide qué opciones de las pruebas sirven, tomado de una petición.
+ * @param request petición del proyecto
+ * @param springBootVersion versión de Spring Boot, o `null` si no se conoce
+ * @returns pruebas, modelo, base de desarrollo y versión
+ */
+export function testContextOf(request: ProjectRequest, springBootVersion: string | null): TestStyleContext {
+  return testStyleContextOf(request.model, request.database !== null, request.options.unitTests, springBootVersion);
+}
+
+/**
+ * Lo que decide qué opciones de las pruebas sirven, tomado del formulario.
+ * @param form formulario del asistente
+ * @param springBootVersion versión de Spring Boot, o `null` si no se conoce
+ * @returns pruebas de "Opciones", modelo de "Modelo" y base de "Bases de datos"
+ */
+export function testStyleContext(form: ProjectForm, springBootVersion: string | null): TestStyleContext {
+  return testStyleContextOf(
+    toDomainModel(form.controls.model),
+    form.controls.databases.controls.database.enabled,
+    form.controls.options.controls.unitTests.value,
+    springBootVersion,
+  );
 }
 
 /**
@@ -552,7 +806,8 @@ export function toMetadataRequest(basics: BasicsForm): ProjectMetadataRequest {
 /**
  * Opciones de construcción para la API.
  * @param basics paso "Proyecto"; debe ser válido
- * @returns opciones de construcción, con la herramienta de contenedores
+ * @returns opciones de construcción, con la herramienta de contenedores y
+ *   la forma de exponer las APIs
  */
 export function toBuildRequest(basics: BasicsForm): BuildSettingsRequest {
   const value = basics.getRawValue();
@@ -563,6 +818,7 @@ export function toBuildRequest(basics: BasicsForm): BuildSettingsRequest {
     reactive: value.reactive,
     serverPort: value.serverPort ?? 0,
     container: value.container,
+    apiStyle: value.apiStyle,
   };
 }
 
@@ -580,8 +836,8 @@ export function toArchitectureRequest(architecture: ArchitectureForm): Architect
  * Petición con lo elegido en todos los pasos, tal como se guarda en un
  * borrador. Si hay base de pruebas, pide pruebas aunque la opción esté
  * apagada, porque esa base la usan las pruebas de integración. Los
- * diagramas y la colección Postman van tal como los dejó el usuario, aunque
- * todavía no apliquen.
+ * diagramas, la colección Postman y los estilos del código y de las pruebas
+ * van tal como los dejó el usuario, aunque todavía no apliquen.
  * @param form formulario del asistente
  * @returns petición completa
  */
@@ -600,6 +856,8 @@ export function toProjectRequest(form: ProjectForm): ProjectRequest {
       configFormat: options.configFormat,
       diagrams: [...options.diagrams],
       postman: { ...options.postman },
+      codeStyle: copyCodeStyle(options.codeStyle),
+      testStyle: copyTestStyle(options.testStyle),
     },
     dependencyGroupIds: [...dependencies.groupIds],
     database: toConnectionRequest(databases.database),
@@ -613,23 +871,30 @@ export function toProjectRequest(form: ProjectForm): ProjectRequest {
 /**
  * Petición para `POST /api/v1/projects/plan`: la del borrador sin lo que
  * todavía no aplica. Sin base de desarrollo no van los diagramas que usan
- * tipos SQL, y sin entidades no va la colección Postman.
+ * tipos SQL, sin entidades no va la colección Postman, y de los estilos
+ * del código y de las pruebas solo va lo que sirve para el proyecto.
  * @param form formulario del asistente
+ * @param springBootVersion versión de Spring Boot elegida, o `null` si no se
+ *   conoce; sin ella no se filtran las opciones que dependen de la versión
  * @returns petición lista para enviar
  */
-export function toPlanRequest(form: ProjectForm): ProjectRequest {
+export function toPlanRequest(form: ProjectForm, springBootVersion: string | null = null): ProjectRequest {
   const request = toProjectRequest(form);
   const hasDatabase = request.database !== null;
   const diagrams = (request.options.diagrams ?? []).filter((kind) =>
     hasDatabase || !DIAGRAM_KINDS.find((option) => option.value === kind)?.requiresDatabase,
   );
   const postman = request.options.postman ?? POSTMAN_DISABLED;
+  const context = contextOf(request.build, request.options.javadoc);
   return {
     ...request,
     options: {
       ...request.options,
       diagrams,
       postman: { ...postman, enabled: postman.enabled && request.model.entities.length > 0 },
+      codeStyle: fitCodeStyle(request.options.codeStyle ?? recommendedCodeStyle(context), context),
+      testStyle: fitTestStyle(request.options.testStyle ?? recommendedTestStyle(),
+        testContextOf(request, springBootVersion)),
     },
   };
 }
@@ -669,26 +934,6 @@ export function containerDependencies(
 }
 
 /**
- * Indica si un atributo tiene alguna restricción; igual que
- * `AttributeConstraints.hasAny` del backend.
- * @param constraints restricciones del atributo
- * @returns `true` si alguna está definida
- */
-function hasAnyConstraint(constraints: AttributeConstraints): boolean {
-  return (
-    constraints.minLength !== null ||
-    constraints.maxLength !== null ||
-    constraints.min !== null ||
-    constraints.max !== null ||
-    constraints.integerDigits !== null ||
-    constraints.fractionDigits !== null ||
-    constraints.pattern !== null ||
-    constraints.email ||
-    constraints.temporal !== null
-  );
-}
-
-/**
  * Grupos del catálogo que el modelo agrega solo; misma regla que
  * `ProjectPlanner.groupsRequiredByModel` del backend.
  * @param model modelo del paso "Modelo"
@@ -709,14 +954,7 @@ export function modelDependencyGroupIds(
   if (model.entities.length > 0 && hasDatabase) {
     ids.push(groups.persistenceGroupId);
   }
-  const attributes = [
-    ...model.superclasses.flatMap((superclass) => superclass.attributes),
-    ...model.entities.flatMap((entity) => entity.attributes),
-  ];
-  const needsValidation =
-    attributes.some((attribute) => attribute.required || hasAnyConstraint(attribute.constraints)) ||
-    model.entities.some((entity) => entity.relations.some((relation) => relation.required));
-  if (needsValidation) {
+  if (modelNeedsValidation(model)) {
     ids.push(groups.validationGroupId);
   }
   return ids;

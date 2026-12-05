@@ -16,6 +16,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -247,5 +248,45 @@ class ModelControllerTest {
 	void unknownEngineIsNotFound() throws Exception {
 		diagrams(CLIENTS_AND_ORDERS, "motor-nada")
 				.andExpect(status().isNotFound());
+	}
+
+	@Test
+	@DisplayName("Devuelve las rutas de cada entidad, con el sub‑recurso que llega por el inverso")
+	void returnsTheRoutesOfEachEntity() throws Exception {
+		validate(CLIENTS_AND_ORDERS.replace("\"inverseName\": \"pedidos\"",
+				"\"inverseName\": \"pedidos\", \"subresource\": true"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.valid").value(true))
+				.andExpect(jsonPath("$.entities[0].routes", hasSize(6)))
+				.andExpect(jsonPath("$.entities[0].routes[0].httpMethod").value("GET"))
+				.andExpect(jsonPath("$.entities[0].routes[0].path").value("/clientes"))
+				.andExpect(jsonPath("$.entities[0].routes[2].successStatus").value(201))
+				.andExpect(jsonPath("$.entities[0].routes[5].path").value("/clientes/{id}/pedidos"))
+				.andExpect(jsonPath("$.entities[0].routes[5].sourceId").value("r-cliente"))
+				.andExpect(jsonPath("$.entities[1].routes", hasSize(5)));
+	}
+
+	@Test
+	@DisplayName("La API de cada entidad cambia sus rutas")
+	void theEntityApiChangesItsRoutes() throws Exception {
+		validate(CLIENTS_AND_ORDERS.replace("\"name\": \"Cliente\",",
+				"\"name\": \"Cliente\", \"api\": {\"operations\": [\"LIST\"], \"listing\": \"PAGED\"},"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.entities[0].routes", hasSize(1)))
+				.andExpect(jsonPath("$.entities[0].routes[0].description").value("Listar (paginado)"));
+	}
+
+	@Test
+	@DisplayName("Devuelve los ejemplos del DTO de error con los datos de la primera entidad")
+	void returnsTheErrorExamples() throws Exception {
+		validate(CLIENTS_AND_ORDERS)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.errorExamples", hasSize(2)))
+				.andExpect(jsonPath("$.errorExamples[0].status").value(404))
+				.andExpect(jsonPath("$.errorExamples[0].body.message").value("No existe Cliente con id 7"))
+				.andExpect(jsonPath("$.errorExamples[0].body.path").value("/clientes/7"))
+				.andExpect(jsonPath("$.errorExamples[0].body.details").isEmpty())
+				.andExpect(jsonPath("$.errorExamples[1].label").value("Validación"))
+				.andExpect(jsonPath("$.errorExamples[1].body.details[0].field").value("nombre"));
 	}
 }

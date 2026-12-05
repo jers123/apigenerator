@@ -51,7 +51,7 @@ class SecurityMechanismControllerTest {
         repository.reset(TestSecurityCatalogs.small());
     }
 
-    /** Cuerpo JSON de un método con el starter de seguridad. */
+    /** Cuerpo JSON de un método con el starter de seguridad, sin {@code soapSupported}. */
     private static String mechanismJson(final String id, final String name, final String role,
                                         final boolean requiresIssuer, final String conflicts) {
         return """
@@ -64,12 +64,19 @@ class SecurityMechanismControllerTest {
                 """.formatted(id, name, role, requiresIssuer, conflicts);
     }
 
+    /** Cuerpo JSON de un método que dice si sirve para SOAP. */
+    private static String mechanismJson(final String id, final String name, final String role,
+                                        final boolean soapSupported) {
+        return mechanismJson(id, name, role, false, "[]")
+                .replace("\"managesUsers\": false", "\"managesUsers\": false, \"soapSupported\": " + soapSupported);
+    }
+
     private ResultActions send(final MockHttpServletRequestBuilder request, final String body) throws Exception {
         return mockMvc.perform(request.contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
-    private String nameOf(final String id) {
-        return repository.catalog().findMechanism(id).map(SecurityMechanism::name).orElseThrow();
+    private SecurityMechanism mechanism(final String id) {
+        return repository.catalog().findMechanism(id).orElseThrow();
     }
 
     @Test
@@ -145,7 +152,7 @@ class SecurityMechanismControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.dependencies").isEmpty());
 
-        assertThat(repository.catalog().findMechanism("csrf").orElseThrow().dependencies()).isEmpty();
+        assertThat(mechanism("csrf").dependencies()).isEmpty();
     }
 
     @Test
@@ -155,7 +162,7 @@ class SecurityMechanismControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("CORS abierto"));
 
-        assertThat(nameOf("cors")).isEqualTo("CORS abierto");
+        assertThat(mechanism("cors").name()).isEqualTo("CORS abierto");
         assertThat(repository.catalog().mechanisms().get(3).id()).isEqualTo("cors");
     }
 
@@ -172,5 +179,41 @@ class SecurityMechanismControllerTest {
     void updateUnknownMechanismReturnsNotFound() throws Exception {
         send(put("/api/v1/security/mechanisms/kerberos"), mechanismJson("kerberos", "Kerberos", "ADD_ON", false, "[]"))
                 .andExpect(status().isNotFound());
+    }
+
+    // ── SOAP ─────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("GET indica qué métodos sirven para SOAP")
+    void listsTheSoapSupport() throws Exception {
+        mockMvc.perform(get("/api/v1/security/mechanisms"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].soapSupported").value(true))
+                .andExpect(jsonPath("$[2].soapSupported").value(false))
+                .andExpect(jsonPath("$[3].soapSupported").value(false));
+    }
+
+    @Test
+    @DisplayName("POST sin soapSupported toma el valor de su tipo: no para el inicio de sesión, sí para el resto")
+    void missingSoapSupportTakesTheValueOfTheRole() throws Exception {
+        send(post("/api/v1/security/mechanisms"), mechanismJson("mi-login", "Mi login", "BROWSER_LOGIN", false, "[]"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.soapSupported").value(false));
+        send(post("/api/v1/security/mechanisms"), mechanismJson("csrf", "CSRF", "ADD_ON", false, "[]"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.soapSupported").value(true));
+
+        assertThat(mechanism("mi-login").soapSupported()).isFalse();
+        assertThat(mechanism("csrf").soapSupported()).isTrue();
+    }
+
+    @Test
+    @DisplayName("PUT guarda el soapSupported indicado")
+    void updateKeepsTheChosenSoapSupport() throws Exception {
+        send(put("/api/v1/security/mechanisms/cors"), mechanismJson("cors", "CORS", "ADD_ON", true))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.soapSupported").value(true));
+
+        assertThat(mechanism("cors").soapSupported()).isTrue();
     }
 }

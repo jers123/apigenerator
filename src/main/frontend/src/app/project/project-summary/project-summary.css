@@ -85,6 +85,16 @@
   color: var(--mat-sys-on-secondary-container);
 }
 
+/* Avisos de la arquitectura frente al modelo */
+.warnings {
+  margin: 8px 0 0;
+  padding: 6px 10px 6px 26px;
+  border-radius: 8px;
+  font: var(--mat-sys-body-small);
+  background: var(--mat-sys-tertiary-container);
+  color: var(--mat-sys-on-tertiary-container);
+}
+
 /* Aviso del segundo proyecto (servidor de autorización) */
 .second-project {
   margin: 8px 0 0;

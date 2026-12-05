@@ -2,9 +2,9 @@ import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
 import { FormArray } from "@angular/forms";
-import { DependencyRows } from "./dependency-rows";
 import { DependencyDefinition } from "../catalog.models";
 import { dependencyForm, DependencyForm } from "../group-editor/group-form";
+import { DependencyRows } from "./dependency-rows";
 
 describe('DependencyRows', () => {
   let http: HttpTestingController;
@@ -12,6 +12,11 @@ describe('DependencyRows', () => {
   const starter: DependencyDefinition = {
     name: 'Spring Security', groupId: 'org.springframework.boot', artifactId: 'spring-boot-starter-security',
     version: null, kind: 'LIBRARY', mavenScope: 'COMPILE', gradleScope: 'IMPLEMENTATION',
+    includedByDefault: true, reactive: false,
+  };
+  const plugin: DependencyDefinition = {
+    name: 'Dependency Management Plugin', groupId: 'io.spring.gradle', artifactId: 'dependency-management-plugin',
+    version: null, kind: 'PLUGIN', mavenScope: null, gradleScope: null, gradlePluginId: null,
     includedByDefault: true, reactive: false,
   };
 
@@ -27,10 +32,11 @@ describe('DependencyRows', () => {
     TestBed.tick();
   }
 
-  async function render(rows: FormArray<DependencyForm>, allowEmpty = false) {
+  async function render(rows: FormArray<DependencyForm>, allowEmpty = false, pluginIdRequired = false) {
     const fixture = TestBed.createComponent(DependencyRows);
     fixture.componentRef.setInput('rows', rows);
     fixture.componentRef.setInput('allowEmpty', allowEmpty);
+    fixture.componentRef.setInput('pluginIdRequired', pluginIdRequired);
     TestBed.tick();
     await settle();
     return fixture;
@@ -75,5 +81,38 @@ describe('DependencyRows', () => {
 
     expect(rows.length).toBe(0);
     expect(page(fixture).querySelector('[data-testid="no-dependencies"]')).not.toBeNull();
+  });
+
+  it('el campo de id de Gradle solo aparece en los plugins', async () => {
+    const rows = new FormArray([dependencyForm(starter), dependencyForm(plugin)]);
+    const fixture = await render(rows);
+    http.expectOne('/api/v1/versions').flush({ artifacts: [] });
+    await settle();
+
+    expect(page(fixture).querySelector('[data-testid="gradle-plugin-id-0"]')).toBeNull();
+    expect(page(fixture).querySelector('[data-testid="gradle-plugin-id-1"]')).not.toBeNull();
+  });
+
+  it('avisa del plugin sin id solo cuando se exige', async () => {
+    const rows = new FormArray([dependencyForm(plugin)]);
+    const fixture = await render(rows, false, true);
+    http.expectOne('/api/v1/versions').flush({ artifacts: [] });
+    await settle();
+
+    expect(page(fixture).querySelector('[data-testid="plugin-id-required-0"]')).not.toBeNull();
+
+    fixture.componentRef.setInput('pluginIdRequired', false);
+    await settle();
+
+    expect(page(fixture).querySelector('[data-testid="plugin-id-required-0"]')).toBeNull();
+  });
+
+  it('un id con formato inválido muestra el error de la fila', async () => {
+    const rows = new FormArray([dependencyForm({ ...plugin, gradlePluginId: 'io..spring' })]);
+    const fixture = await render(rows);
+    http.expectOne('/api/v1/versions').flush({ artifacts: [] });
+    await settle();
+
+    expect(page(fixture).querySelector('[data-testid="plugin-id-error-0"]')).not.toBeNull();
   });
 });

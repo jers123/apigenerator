@@ -17,6 +17,7 @@ import java.util.Optional;
  * @param superclassId id interno de la superclase de la que hereda, o {@code null}
  * @param attributes   atributos propios, en orden
  * @param relations    relaciones que declara esta entidad, en orden
+ * @param api          qué expone su API REST; {@code null} usa la de una entidad nueva
  */
 public record Entity(
         String id,
@@ -26,10 +27,11 @@ public record Entity(
         String sequenceName,
         String superclassId,
         List<Attribute> attributes,
-        List<Relation> relations) {
+        List<Relation> relations,
+        EntityApi api) {
 
     /**
-     * Normaliza los textos y protege las listas.
+     * Normaliza los textos, protege las listas y completa la API.
      *
      * @throws org.jers.apigenerator.core.common.DomainValidationException si falta el id interno
      * @throws NullPointerException si algún atributo o relación es {@code null}
@@ -43,10 +45,29 @@ public record Entity(
         superclassId = ModelText.optional(superclassId);
         attributes = attributes == null ? List.of() : List.copyOf(attributes);
         relations = relations == null ? List.of() : List.copyOf(relations);
+        api = api == null ? EntityApi.defaults() : api;
     }
 
     /**
-     * Crea una entidad sin superclase.
+     * Crea una entidad con la API de una entidad nueva.
+     *
+     * @param id           id interno
+     * @param name         nombre en PascalCase
+     * @param tableName    tabla escrita, o {@code null}
+     * @param resourcePath ruta escrita, o {@code null}
+     * @param sequenceName secuencia escrita, o {@code null}
+     * @param superclassId superclase, o {@code null}
+     * @param attributes   atributos propios
+     * @param relations    relaciones que declara
+     */
+    public Entity(final String id, final String name, final String tableName, final String resourcePath,
+                  final String sequenceName, final String superclassId, final List<Attribute> attributes,
+                  final List<Relation> relations) {
+        this(id, name, tableName, resourcePath, sequenceName, superclassId, attributes, relations, null);
+    }
+
+    /**
+     * Crea una entidad sin superclase, con la API de una entidad nueva.
      *
      * @param id           id interno
      * @param name         nombre en PascalCase
@@ -58,7 +79,17 @@ public record Entity(
      */
     public Entity(final String id, final String name, final String tableName, final String resourcePath,
                   final String sequenceName, final List<Attribute> attributes, final List<Relation> relations) {
-        this(id, name, tableName, resourcePath, sequenceName, null, attributes, relations);
+        this(id, name, tableName, resourcePath, sequenceName, null, attributes, relations, null);
+    }
+
+    /**
+     * Copia de la entidad con otros atributos.
+     *
+     * @param values atributos nuevos
+     * @return entidad nueva con el resto igual, también su API
+     */
+    public Entity withAttributes(final List<Attribute> values) {
+        return new Entity(id, name, tableName, resourcePath, sequenceName, superclassId, values, relations, api);
     }
 
     /**

@@ -3,7 +3,8 @@
         <button matButton="filled" type="button" (click)="startCreate()" data-testid="new-mechanism">Nuevo método</button>
         @for (mechanism of mechanismList(); track mechanism.id) {
         <button matButton type="button" class="item" [class.item--active]="isEditing(mechanism.id)"
-            (click)="edit(mechanism)" [attr.data-testid]="'edit-' + mechanism.id">
+            (click)="edit(mechanism)" [appRevealOn]="isEditing(mechanism.id)"
+            [attr.data-testid]="'edit-' + mechanism.id">
             <span class="item-text">
                 {{ mechanism.name }}
                 <span class="meta">{{ roleLabels[mechanism.role] }}</span>
@@ -18,7 +19,7 @@
         }
 
         @if (form(); as mechanismForm) {
-        <h2 class="title">{{ isEdit() ? 'Editar método' : 'Nuevo método' }}</h2>
+        <h2 class="title" [appRevealOn]="editing()">{{ isEdit() ? 'Editar método' : 'Nuevo método' }}</h2>
 
         <div class="fields">
             <mat-form-field appearance="outline" subscriptSizing="dynamic">
@@ -66,6 +67,9 @@
             <mat-checkbox [formControl]="mechanismForm.controls.reactiveSupported" data-testid="mechanism-reactive">
                 Funciona en reactivo
             </mat-checkbox>
+            <mat-checkbox [formControl]="mechanismForm.controls.soapSupported" data-testid="mechanism-soap">
+                Sirve para SOAP
+            </mat-checkbox>
             <mat-checkbox [formControl]="mechanismForm.controls.managesUsers" data-testid="mechanism-users">
                 Guarda usuarios
             </mat-checkbox>
@@ -81,6 +85,10 @@
             Solo la autenticación de la API y el inicio de sesión pueden necesitar emisor de tokens.
         </p>
         }
+        <p class="hint" data-testid="soap-hint">
+            Desmarca «Sirve para SOAP» en lo que solo tiene sentido para una API REST o para páginas web, como el
+            inicio de sesión con formulario o CORS: con solo SOAP no se podrá elegir.
+        </p>
 
         <h3 class="subtitle">Dependencias propias</h3>
         <p class="hint" data-testid="own-dependencies-hint">
